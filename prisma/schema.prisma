@@ -1072,6 +1072,16 @@ model Cadena {
   periodoInicio    DateTime
   periodoFin       DateTime
   tipoOperacion    String // manufactura|distribucion|comercio|servicios|otra
+  // Zona horaria IANA opcional para el calculo de dia calendario de
+  // observaciones sensibles a zona (hoy, Stockout -- ver
+  // src/domain/zonaHoraria.ts y docs/engineering/diseno-stockout-zonahoraria-2026-11-28.md).
+  // null/ausente => se usa el fallback de DefinicionKpi.zonaHoraria
+  // (resolverZonaHorariaEfectiva()). Un valor PRESENTE pero invalido
+  // (no IANA) nunca cae en silencio a ese fallback -- falla antes de
+  // calcular o persistir. Cambiar este valor despues NUNCA altera
+  // observaciones ya persistidas: cada una guarda su propia zona
+  // efectiva usada en ObservacionKpi.zonaHorariaReferencia.
+  zonaHoraria      String?
 
   nodos      Nodo[]
   conexiones ConexionCadena[]
@@ -1436,6 +1446,17 @@ model ObservacionKpi {
   // codigo de aplicacion -- si el motor sube de version, las filas nuevas
   // lo reflejan solas).
   ruleVersion   String
+
+  // Zona horaria IANA EFECTIVAMENTE usada para calcular el dia
+  // calendario de esta observacion (solo aplica a KPIs sensibles a zona,
+  // hoy Stockout -- ver src/domain/zonaHoraria.ts). null para KPIs que no
+  // la necesitan (OTIF, Fill Rate, Lead time). Se persiste el valor
+  // EFECTIVO resuelto al confirmar (cadena.zonaHoraria ?? definicionKpi.zonaHoraria),
+  // nunca recalculado despues -- mismo criterio de auditoria que
+  // ObservacionCobertura.zonaHorariaReferencia: un cambio posterior en la
+  // configuracion de la cadena no debe alterar el dia calendario ya usado
+  // para una observacion existente.
+  zonaHorariaReferencia String?
 
   // Incremento 4 PR3 -- lado inverso de AccionDecisionKpi.observacionKpi.
   // Cero o varias acciones de decision pueden anclarse a esta observacion

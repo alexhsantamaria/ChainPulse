@@ -34,6 +34,20 @@ describe("PIPELINES_KPI", () => {
     });
   });
 
+  // Autorizado por Alex 2026-11-28 (ver
+  // docs/engineering/diseno-stockout-zonahoraria-2026-11-28.md): Stockout
+  // es el segundo de los seis KPIs pendientes en activarse -- mismo
+  // adaptador generico OBSERVACION_KPI que Lead time, sin adaptador
+  // dedicado propio.
+  it("declara Stockout con las mismas capacidades genericas (segundo KPI activado de los seis pendientes)", () => {
+    expect(PIPELINES_KPI.STOCKOUT).toMatchObject({
+      persistencia: "OBSERVACION_KPI",
+      detalle: "OBSERVACION_KPI",
+      historico: "OBSERVACION_KPI",
+      acciones: "OBSERVACION_KPI",
+    });
+  });
+
   it("declara los adaptadores dedicados sin confundirlos con el detalle generico", () => {
     expect(PIPELINES_KPI.COBERTURA).toMatchObject({
       persistencia: "IMPORTACION_COBERTURA",
@@ -57,9 +71,11 @@ describe("PIPELINES_KPI", () => {
   // pendientes" hasta este incremento -- Lead time se activa arriba
   // (primer test de este describe) y queda fuera de este grupo; los
   // cinco restantes siguen sin ninguna capacidad habilitada.
-  it("mantiene cerradas todas las capacidades de los cinco KPIs todavia pendientes", () => {
+  // Corregido (Stockout, 2026-11-28): eran "los cinco KPIs pendientes" --
+  // Stockout se activa arriba y queda fuera de este grupo; los cuatro
+  // restantes siguen sin ninguna capacidad habilitada.
+  it("mantiene cerradas todas las capacidades de los cuatro KPIs todavia pendientes", () => {
     for (const codigo of [
-      "STOCKOUT",
       "VARIABILIDAD_LEAD_TIME",
       "TIEMPO_DETECCION",
       "TIEMPO_DECISION",
