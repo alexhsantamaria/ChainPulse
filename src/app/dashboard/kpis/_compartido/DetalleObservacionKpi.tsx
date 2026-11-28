@@ -52,7 +52,7 @@ import {
 } from "@/infra/kpis/analisisDecision";
 import { cargarHistoricoObservacionesKpi } from "@/infra/kpis/historicoObservacionKpi";
 
-type CodigoHabilitado = "OTIF" | "FILL_RATE" | "LEAD_TIME";
+type CodigoHabilitado = "OTIF" | "FILL_RATE" | "LEAD_TIME" | "STOCKOUT";
 
 const RUTA_HISTORIAL: Record<CodigoHabilitado, string> = {
   OTIF: "/dashboard/kpis/otif",
@@ -65,6 +65,15 @@ const RUTA_HISTORIAL: Record<CodigoHabilitado, string> = {
   // limitacion documentada en el reporte) -- este enlace queda apuntando
   // a una ruta pendiente hasta ese trabajo de UI.
   LEAD_TIME: "/dashboard/kpis/lead-time",
+  // Autorizado por Alex 2026-11-28 (ver
+  // docs/engineering/diseno-stockout-zonahoraria-2026-11-28.md): Stockout
+  // se habilita con el mismo patron exacto que Lead time -- mismo
+  // ensanche de tipo/mapa, mismo componente generico reutilizado sin
+  // ningun cambio adicional. A diferencia de Lead time, la pagina de
+  // historial /dashboard/kpis/stockout SI existe desde este mismo
+  // incremento (ver src/app/dashboard/kpis/stockout/page.tsx) -- este
+  // enlace nunca queda apuntando a una ruta pendiente.
+  STOCKOUT: "/dashboard/kpis/stockout",
 };
 
 const ETIQUETA_ESTADO_DATO: Record<string, string> = {

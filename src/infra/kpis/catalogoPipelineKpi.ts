@@ -38,13 +38,18 @@ export const PIPELINES_KPI = {
     historico: "OBSERVACION_KPI",
     acciones: "OBSERVACION_KPI",
   },
+  // Autorizado por Alex 2026-11-28 (ver
+  // docs/engineering/diseno-stockout-zonahoraria-2026-11-28.md): Stockout
+  // reutiliza el mismo adaptador generico OBSERVACION_KPI que ya usan
+  // OTIF/Fill Rate/Lead time -- sin adaptador dedicado propio, mismo
+  // criterio que Lead time (a diferencia de Cobertura u OTIF Proveedor).
   STOCKOUT: {
     unidad: "PORCENTAJE",
     direccion: "MENOR_ES_MEJOR",
-    persistencia: null,
-    detalle: null,
-    historico: null,
-    acciones: null,
+    persistencia: "OBSERVACION_KPI",
+    detalle: "OBSERVACION_KPI",
+    historico: "OBSERVACION_KPI",
+    acciones: "OBSERVACION_KPI",
   },
   COBERTURA: {
     unidad: "DIAS",

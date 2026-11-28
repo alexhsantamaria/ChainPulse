@@ -11,6 +11,9 @@ import Link from "next/link";
 import { requireSessionOrRedirect } from "@/infra/auth/session";
 import { tenantClient } from "@/infra/prisma/tenantClient";
 import MapaCadenaCanvas from "./MapaCadenaCanvas";
+// Autorizado por Alex 2026-11-28 (ver
+// docs/engineering/diseno-stockout-zonahoraria-2026-11-28.md).
+import ZonaHorariaCadenaForm from "./ZonaHorariaCadenaForm";
 
 // RF38 -- las 6 dimensiones de comparacion multi-rol, en el mismo orden
 // que DimensionComparacionCadena en schema.prisma.
@@ -84,6 +87,17 @@ export default async function CadenaMapaPage({
           {cadena.productoServicio} — {cadena.tipoOperacion}
         </p>
       </div>
+
+      {/* Autorizado por Alex 2026-11-28 -- SOLO administrador puede ver
+          y modificar esta configuracion (ver el comentario de cabecera
+          de api/cadenas/[id]/zona-horaria/route.ts para el porque esta
+          es una desviacion deliberada del acceso igualitario que RF27/
+          RF36 dan al resto de Cadena). La LECTURA de la pagina sigue
+          siendo requireSessionOrRedirect() (cualquier rol) -- solo este
+          bloque se oculta para RESPONSABLE_ESLABON. */}
+      {sesion.rol === "ADMINISTRADOR" && (
+        <ZonaHorariaCadenaForm cadenaId={cadena.id} zonaHorariaActual={cadena.zonaHoraria} />
+      )}
 
       {hallazgos.length > 0 && (
         <div className="flex flex-col gap-2 rounded border border-amber-200 bg-amber-50 p-3">
