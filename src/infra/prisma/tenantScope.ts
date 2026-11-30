@@ -89,6 +89,9 @@ export const TENANT_SCOPED_MODELS = new Set([
   // migracion que la crea (20261118120000_incremento5_pr3_otif_proveedor_real),
   // mismo criterio documentado arriba.
   "ObservacionOtifProveedor",
+  // Dominio comun de los KPI de tiempos de incidente. Tiene empresaId
+  // propio y politica RLS creada en su misma migracion.
+  "IncidenteOperativo",
 ]);
 
 export function uncapitalize(model: string): string {
