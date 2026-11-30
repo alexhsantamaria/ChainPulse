@@ -32,7 +32,12 @@ describe("crearIncidenteOperativo", () => {
     const resultado = await crearIncidenteOperativo("empresa-1", BASE);
     expect(resultado).toEqual({ ok: true, incidente: { id: "inc-1" } });
     expect(incidenteCreate).toHaveBeenCalledWith({
-      data: expect.objectContaining({ referencia: "INC 1", referenciaClave: "inc 1", cadenaId: "cadena-1" }),
+      data: expect.objectContaining({
+        empresaId: "empresa-1",
+        referencia: "INC 1",
+        referenciaClave: "inc 1",
+        cadenaId: "cadena-1",
+      }),
     });
   });
 

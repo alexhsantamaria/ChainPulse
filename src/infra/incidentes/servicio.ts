@@ -20,7 +20,13 @@ export async function crearIncidenteOperativo(
     return { ok: false, error: "CADENA_INEXISTENTE" };
   }
 
-  const incidente = await tenantClient(empresaId).incidenteOperativo.create({ data: validacion.datos });
+  // tenantClient vuelve a imponer empresaId en ejecucion, pero el tipo
+  // generado de Prisma exige que toda creacion unchecked lo declare de
+  // forma explicita. El valor viene del contexto autenticado, nunca del
+  // payload del cliente.
+  const incidente = await tenantClient(empresaId).incidenteOperativo.create({
+    data: { ...validacion.datos, empresaId },
+  });
   return { ok: true, incidente: { id: incidente.id } };
 }
 
