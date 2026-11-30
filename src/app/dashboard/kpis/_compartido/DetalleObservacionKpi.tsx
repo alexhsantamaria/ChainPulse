@@ -52,7 +52,7 @@ import {
 } from "@/infra/kpis/analisisDecision";
 import { cargarHistoricoObservacionesKpi } from "@/infra/kpis/historicoObservacionKpi";
 
-type CodigoHabilitado = "OTIF" | "FILL_RATE" | "LEAD_TIME" | "STOCKOUT";
+type CodigoHabilitado = "OTIF" | "FILL_RATE" | "LEAD_TIME" | "STOCKOUT" | "VARIABILIDAD_LEAD_TIME";
 
 const RUTA_HISTORIAL: Record<CodigoHabilitado, string> = {
   OTIF: "/dashboard/kpis/otif",
@@ -74,6 +74,16 @@ const RUTA_HISTORIAL: Record<CodigoHabilitado, string> = {
   // incremento (ver src/app/dashboard/kpis/stockout/page.tsx) -- este
   // enlace nunca queda apuntando a una ruta pendiente.
   STOCKOUT: "/dashboard/kpis/stockout",
+  // Aprobado por Alex 2026-11-28 (ver
+  // chainpulse/auditoria-diseno-variabilidad-leadtime-2026-11-28.md):
+  // Variabilidad de lead time se habilita con el mismo patron exacto
+  // que Lead time/Stockout -- mismo ensanche de tipo/mapa, mismo
+  // componente generico reutilizado sin ningun cambio adicional. La
+  // pagina de historial /dashboard/kpis/variabilidad-lead-time SI existe
+  // desde este mismo incremento (ver
+  // src/app/dashboard/kpis/variabilidad-lead-time/page.tsx) -- este
+  // enlace nunca queda apuntando a una ruta pendiente.
+  VARIABILIDAD_LEAD_TIME: "/dashboard/kpis/variabilidad-lead-time",
 };
 
 const ETIQUETA_ESTADO_DATO: Record<string, string> = {
@@ -277,8 +287,18 @@ export default async function DetalleObservacionKpi({ codigo, id }: { codigo: Co
           <>
             <p className="text-3xl font-semibold text-slate-400">--</p>
             <p className="mt-2 text-xs text-amber-700">
-              Sin datos suficientes: no hubo ninguna fila evaluable al confirmar esta observación. No es un valor de
-              cero -- es la ausencia de un resultado calculable.
+              {/* Corregido 2026-11-28 (ronda de correcciones, tras el
+                  reporte de entrega): el mensaje original ("no hubo
+                  ninguna fila evaluable") es preciso para los 5 KPIs
+                  cuyo minimo es 1 fila evaluable -- Variabilidad de lead
+                  time es el UNICO que exige un minimo de 2 (ver
+                  src/engine/kpis/compartido.ts,
+                  calcularDesviacionEstandar()), asi que necesita su
+                  propio texto en vez de un mensaje compartido forzado a
+                  los 6 por igual. */}
+              {codigo === "VARIABILIDAD_LEAD_TIME"
+                ? "Sin datos suficientes: se necesitan al menos dos filas evaluables para calcular este indicador."
+                : "Sin datos suficientes: no hubo ninguna fila evaluable al confirmar esta observación. No es un valor de cero -- es la ausencia de un resultado calculable."}
             </p>
           </>
         ) : (
@@ -286,8 +306,18 @@ export default async function DetalleObservacionKpi({ codigo, id }: { codigo: Co
             <p className="text-3xl font-semibold">{formatearValorConUnidad(observacion.valor as number, unidad)}</p>
             {estadoVisual === "CERO_REAL" && (
               <p className="mt-2 text-xs text-amber-700">
-                Este valor es 0 porque ninguna fila evaluada cumplió el criterio del KPI en este período -- es un
-                resultado real, no una ausencia de datos.
+                {/* Corregido 2026-11-30: igual que con SIN_DATOS arriba,
+                    el mensaje original de CERO_REAL ("ninguna fila
+                    evaluada cumplio el criterio") describe correctamente
+                    a los otros 5 KPI (una tasa o conteo en 0), pero es
+                    impreciso para Variabilidad de lead time -- ahi un
+                    valor 0 significa "dispersion nula, todos los lead
+                    times evaluados fueron identicos", no "ninguna fila
+                    cumplio el criterio". Mismo patron de mensaje
+                    condicional por codigo ya aplicado a SIN_DATOS. */}
+                {codigo === "VARIABILIDAD_LEAD_TIME"
+                  ? "Variabilidad nula: los lead times evaluados fueron idénticos."
+                  : "Este valor es 0 porque ninguna fila evaluada cumplió el criterio del KPI en este período -- es un resultado real, no una ausencia de datos."}
               </p>
             )}
           </>

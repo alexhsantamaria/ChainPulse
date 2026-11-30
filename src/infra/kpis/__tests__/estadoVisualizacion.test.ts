@@ -147,12 +147,21 @@ describe("esCodigoConDetalleHabilitado -- puerta del detalle generico", () => {
     expect(esCodigoConDetalleHabilitado("STOCKOUT")).toBe(true);
   });
 
-  // Corregido (Stockout, 2026-11-28): eran "los cinco KPIs pendientes" --
-  // Stockout se activa arriba y queda fuera de este grupo.
-  it("los detalles dedicados y los cuatro KPIs todavia pendientes no abren la pagina generica", () => {
+  // Aprobado por Alex 2026-11-28: Variabilidad de lead time activa
+  // `detalle: "OBSERVACION_KPI"` -- reutiliza la misma pagina generica
+  // que OTIF/Fill Rate/Lead time/Stockout (ver DetalleObservacionKpi.tsx,
+  // que ensancha de nuevo su tipo local CodigoHabilitado para admitir
+  // "VARIABILIDAD_LEAD_TIME").
+  it("VARIABILIDAD_LEAD_TIME -> habilitado (tercer KPI activado de los seis pendientes)", () => {
+    expect(esCodigoConDetalleHabilitado("VARIABILIDAD_LEAD_TIME")).toBe(true);
+  });
+
+  // Corregido (Variabilidad de lead time, 2026-11-28): eran "los cuatro
+  // KPIs pendientes" -- Variabilidad de lead time se activa arriba y
+  // queda fuera de este grupo.
+  it("los detalles dedicados y los tres KPIs todavia pendientes no abren la pagina generica", () => {
     for (const codigo of [
       "COBERTURA",
-      "VARIABILIDAD_LEAD_TIME",
       "OTIF_PROVEEDOR",
       "TIEMPO_DETECCION",
       "TIEMPO_DECISION",
@@ -207,10 +216,17 @@ describe("esCodigoConHistoricoHabilitado -- puerta del historico generico (segun
     expect(esCodigoConHistoricoHabilitado("STOCKOUT")).toBe(true);
   });
 
-  // Corregido (Stockout, 2026-11-28): eran "los cinco KPIs pendientes".
-  it("los cuatro KPIs todavia pendientes -> no habilitados, no anuncian una capacidad inexistente", () => {
+  // Aprobado por Alex 2026-11-28: Variabilidad de lead time activa
+  // `historico: "OBSERVACION_KPI"` -- reutiliza
+  // cargarHistoricoObservacionesKpi() sin ningun cambio.
+  it("VARIABILIDAD_LEAD_TIME -> habilitado (tercer KPI activado de los seis pendientes)", () => {
+    expect(esCodigoConHistoricoHabilitado("VARIABILIDAD_LEAD_TIME")).toBe(true);
+  });
+
+  // Corregido (Variabilidad de lead time, 2026-11-28): eran "los cuatro
+  // KPIs pendientes".
+  it("los tres KPIs todavia pendientes -> no habilitados, no anuncian una capacidad inexistente", () => {
     for (const codigo of [
-      "VARIABILIDAD_LEAD_TIME",
       "TIEMPO_DETECCION",
       "TIEMPO_DECISION",
       "TIEMPO_RECUPERACION",
@@ -267,10 +283,18 @@ describe("esCodigoConAccionesHabilitado -- puerta de acciones genericas (tercer 
     expect(esCodigoConAccionesHabilitado("STOCKOUT")).toBe(true);
   });
 
-  // Corregido (Stockout, 2026-11-28): eran "los cinco KPIs pendientes".
-  it("los cuatro KPIs todavia pendientes -> no habilitados, no anuncian una capacidad inexistente", () => {
+  // Aprobado por Alex 2026-11-28: Variabilidad de lead time activa
+  // `acciones: "OBSERVACION_KPI"` -- AccionesDecisionKpi.tsx ya se monta
+  // sin condicion dentro de DetalleObservacionKpi.tsx, mismo criterio que
+  // Lead time/Stockout.
+  it("VARIABILIDAD_LEAD_TIME -> habilitado (tercer KPI activado de los seis pendientes)", () => {
+    expect(esCodigoConAccionesHabilitado("VARIABILIDAD_LEAD_TIME")).toBe(true);
+  });
+
+  // Corregido (Variabilidad de lead time, 2026-11-28): eran "los cuatro
+  // KPIs pendientes".
+  it("los tres KPIs todavia pendientes -> no habilitados, no anuncian una capacidad inexistente", () => {
     for (const codigo of [
-      "VARIABILIDAD_LEAD_TIME",
       "TIEMPO_DETECCION",
       "TIEMPO_DECISION",
       "TIEMPO_RECUPERACION",
