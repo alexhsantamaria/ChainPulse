@@ -20,8 +20,16 @@ export const RULE_VERSION_KPIS = "kpis-v1";
 // vive en infra/UI). Cobertura es la excepcion: su unidad es "dias", asi
 // que `valor` ya esta en dias (inventario/consumo), no una fraccion.
 //
-// `valor` es null UNICAMENTE cuando no hay ninguna fila evaluable
-// (filasEvaluadas === 0) -- nunca un 0 disfrazado de "sin datos".
+// `valor` es null cuando no hay ninguna fila evaluable (filasEvaluadas
+// === 0) -- nunca un 0 disfrazado de "sin datos". Corregido 2026-11-28:
+// `valor` TAMBIEN puede ser null con filasEvaluadas > 0 cuando el KPI es
+// una ESTADISTICA que exige mas observaciones de las disponibles (ej.
+// Variabilidad de lead time: calcularDesviacionEstandar() en
+// compartido.ts devuelve null con exactamente 1 fila evaluable, porque
+// una desviacion estandar no esta definida con una sola observacion).
+// Este archivo no cambia ninguna logica -- es una correccion de
+// documentacion sobre un comentario que quedo desactualizado al
+// construirse ese KPI.
 export interface ResultadoCalculoKpi {
   valor: number | null;
   numerador: number | null;

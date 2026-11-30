@@ -48,6 +48,23 @@ describe("PIPELINES_KPI", () => {
     });
   });
 
+  // Aprobado por Alex 2026-11-28 (ver
+  // chainpulse/auditoria-diseno-variabilidad-leadtime-2026-11-28.md):
+  // Variabilidad de lead time es el tercero de los seis KPIs pendientes
+  // en activarse -- mismo adaptador generico OBSERVACION_KPI que Lead
+  // time/Stockout, sin adaptador dedicado propio, aunque numerador y
+  // denominador de su ObservacionKpi queden siempre null (no hay una
+  // fraccion natural para una desviacion estandar -- ver
+  // src/engine/kpis/compartido.ts, calcularDesviacionEstandar()).
+  it("declara Variabilidad de lead time con las mismas capacidades genericas (tercer KPI activado de los seis pendientes)", () => {
+    expect(PIPELINES_KPI.VARIABILIDAD_LEAD_TIME).toMatchObject({
+      persistencia: "OBSERVACION_KPI",
+      detalle: "OBSERVACION_KPI",
+      historico: "OBSERVACION_KPI",
+      acciones: "OBSERVACION_KPI",
+    });
+  });
+
   it("declara los adaptadores dedicados sin confundirlos con el detalle generico", () => {
     expect(PIPELINES_KPI.COBERTURA).toMatchObject({
       persistencia: "IMPORTACION_COBERTURA",
@@ -74,9 +91,12 @@ describe("PIPELINES_KPI", () => {
   // Corregido (Stockout, 2026-11-28): eran "los cinco KPIs pendientes" --
   // Stockout se activa arriba y queda fuera de este grupo; los cuatro
   // restantes siguen sin ninguna capacidad habilitada.
-  it("mantiene cerradas todas las capacidades de los cuatro KPIs todavia pendientes", () => {
+  // Corregido (Variabilidad de lead time, 2026-11-28): eran "los cuatro
+  // KPIs pendientes" -- Variabilidad de lead time se activa arriba y
+  // queda fuera de este grupo; los tres restantes siguen sin ninguna
+  // capacidad habilitada.
+  it("mantiene cerradas todas las capacidades de los tres KPIs todavia pendientes", () => {
     for (const codigo of [
-      "VARIABILIDAD_LEAD_TIME",
       "TIEMPO_DETECCION",
       "TIEMPO_DECISION",
       "TIEMPO_RECUPERACION",

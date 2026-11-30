@@ -229,6 +229,113 @@ describe("DetalleObservacionKpi -- renderizado de resultados", () => {
   });
 });
 
+// Agregado en la ronda de correcciones del 2026-11-28 (tras el reporte
+// de entrega de Variabilidad de lead time): el mensaje SIN_DATOS ya NO
+// es un unico texto compartido para los 6 KPIs -- Variabilidad de lead
+// time (el UNICO cuyo motor exige un minimo de 2 filas evaluables, ver
+// src/engine/kpis/compartido.ts, calcularDesviacionEstandar()) muestra
+// su propio texto; los otros 5 conservan el texto original sobre
+// ausencia de filas evaluables. Ver tambien el comentario junto al
+// condicional en DetalleObservacionKpi.tsx.
+describe("DetalleObservacionKpi -- mensaje de datos insuficientes por codigo (correccion 2026-11-28)", () => {
+  it("VARIABILIDAD_LEAD_TIME con valor null -- muestra el mensaje ESPECIFICO de 2 filas, nunca el generico de 'ninguna fila evaluable'", async () => {
+    observacionKpiFindFirstMock.mockResolvedValue(
+      observacionBase({
+        valor: null,
+        numerador: null,
+        denominador: null,
+        definicionKpiId: "def-variabilidad",
+        definicionKpi: {
+          nombre: "Variabilidad de lead time",
+          formula: "desviación estándar de los lead times comparables",
+          unidad: "días (desviación estándar)",
+        },
+      }),
+    );
+    const { default: DetalleObservacionKpi } = await import("../DetalleObservacionKpi");
+
+    const elemento = (await DetalleObservacionKpi({ codigo: "VARIABILIDAD_LEAD_TIME", id: "obs-variabilidad" })) as ReactElement;
+    const html = renderToStaticMarkup(elemento);
+
+    expect(html).toContain("Sin datos suficientes: se necesitan al menos dos filas evaluables para calcular este indicador.");
+    expect(html).not.toContain("no hubo ninguna fila evaluable al confirmar esta observación");
+  });
+
+  it("OTIF con valor null -- sigue mostrando el mensaje ORIGINAL de 'ninguna fila evaluable', nunca el texto especifico de Variabilidad (el condicional no afecto a los otros 5 KPIs)", async () => {
+    observacionKpiFindFirstMock.mockResolvedValue(observacionBase({ valor: null, numerador: null, denominador: null }));
+    const { default: DetalleObservacionKpi } = await import("../DetalleObservacionKpi");
+
+    const elemento = (await DetalleObservacionKpi({ codigo: "OTIF", id: "obs-1" })) as ReactElement;
+    const html = renderToStaticMarkup(elemento);
+
+    expect(html).toContain("Sin datos suficientes: no hubo ninguna fila evaluable al confirmar esta observación.");
+    expect(html).not.toContain("se necesitan al menos dos filas evaluables");
+  });
+
+  it("VARIABILIDAD_LEAD_TIME con un valor real (desviacion 2.1 dias) -- numerador y denominador muestran '--' (son siempre null por diseño, nunca un cero disfrazado ni un dato inventado)", async () => {
+    observacionKpiFindFirstMock.mockResolvedValue(
+      observacionBase({
+        valor: 2.1,
+        numerador: null,
+        denominador: null,
+        definicionKpiId: "def-variabilidad",
+        definicionKpi: {
+          nombre: "Variabilidad de lead time",
+          formula: "desviación estándar de los lead times comparables",
+          unidad: "días (desviación estándar)",
+        },
+      }),
+    );
+    const { default: DetalleObservacionKpi } = await import("../DetalleObservacionKpi");
+
+    const elemento = (await DetalleObservacionKpi({ codigo: "VARIABILIDAD_LEAD_TIME", id: "obs-variabilidad-2" })) as ReactElement;
+    const html = renderToStaticMarkup(elemento);
+
+    expect(html).toContain("2.10 días (desviación estándar)");
+    expect(html).not.toContain("se necesitan al menos dos filas evaluables");
+    // Numerador y denominador: "--" (decision de Alex, 2026-11-28 --
+    // "mantener '--' en el detalle para numerador/denominador").
+    const coincidenciasGuion = html.match(/>--</g) ?? [];
+    expect(coincidenciasGuion.length).toBe(2);
+  });
+
+  it("VARIABILIDAD_LEAD_TIME con valor 0 -- muestra el mensaje ESPECIFICO de variabilidad nula, nunca el generico de CERO_REAL (correccion 2026-11-30)", async () => {
+    observacionKpiFindFirstMock.mockResolvedValue(
+      observacionBase({
+        valor: 0,
+        numerador: null,
+        denominador: null,
+        definicionKpiId: "def-variabilidad",
+        definicionKpi: {
+          nombre: "Variabilidad de lead time",
+          formula: "desviación estándar de los lead times comparables",
+          unidad: "días (desviación estándar)",
+        },
+      }),
+    );
+    const { default: DetalleObservacionKpi } = await import("../DetalleObservacionKpi");
+
+    const elemento = (await DetalleObservacionKpi({ codigo: "VARIABILIDAD_LEAD_TIME", id: "obs-variabilidad-3" })) as ReactElement;
+    const html = renderToStaticMarkup(elemento);
+
+    expect(html).toContain("Variabilidad nula: los lead times evaluados fueron idénticos.");
+    expect(html).not.toContain("ninguna fila evaluada cumplió el criterio del KPI");
+  });
+
+  it("OTIF con valor 0 -- sigue mostrando el mensaje ORIGINAL de CERO_REAL, nunca el texto especifico de Variabilidad (el condicional no afecto a los otros 5 KPIs, correccion 2026-11-30)", async () => {
+    observacionKpiFindFirstMock.mockResolvedValue(observacionBase({ valor: 0, numerador: 0, denominador: 100 }));
+    const { default: DetalleObservacionKpi } = await import("../DetalleObservacionKpi");
+
+    const elemento = (await DetalleObservacionKpi({ codigo: "OTIF", id: "obs-cero" })) as ReactElement;
+    const html = renderToStaticMarkup(elemento);
+
+    expect(html).toContain(
+      "Este valor es 0 porque ninguna fila evaluada cumplió el criterio del KPI en este período -- es un resultado real, no una ausencia de datos.",
+    );
+    expect(html).not.toContain("Variabilidad nula");
+  });
+});
+
 describe("DetalleObservacionKpi -- analisis y decision (Incremento 4 PR2)", () => {
   it("sin historico -- muestra informacion insuficiente en tendencia, comparacion, causas y recomendacion; nunca inventa una cifra", async () => {
     observacionKpiFindFirstMock.mockResolvedValue(observacionBase());

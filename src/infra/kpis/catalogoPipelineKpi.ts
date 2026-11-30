@@ -67,13 +67,19 @@ export const PIPELINES_KPI = {
     historico: "OBSERVACION_KPI",
     acciones: "OBSERVACION_KPI",
   },
+  // Habilitado 2026-11-28 (diseno aprobado en
+  // chainpulse/auditoria-diseno-variabilidad-leadtime-2026-11-28.md,
+  // decisiones de Alex): pipeline propio, duplicado de Lead time sin
+  // compartir infraestructura entre los dos KPIs. numerador/denominador
+  // de ObservacionKpi quedan `null` por diseno (no hay una fraccion
+  // natural para una desviacion estandar).
   VARIABILIDAD_LEAD_TIME: {
     unidad: "DIAS",
     direccion: "MENOR_ES_MEJOR",
-    persistencia: null,
-    detalle: null,
-    historico: null,
-    acciones: null,
+    persistencia: "OBSERVACION_KPI",
+    detalle: "OBSERVACION_KPI",
+    historico: "OBSERVACION_KPI",
+    acciones: "OBSERVACION_KPI",
   },
   OTIF_PROVEEDOR: {
     unidad: "PORCENTAJE",
