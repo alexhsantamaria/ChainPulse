@@ -65,6 +65,15 @@ describe("PIPELINES_KPI", () => {
     });
   });
 
+  it("declara Tiempo de deteccion con las capacidades genericas sobre incidentes operativos", () => {
+    expect(PIPELINES_KPI.TIEMPO_DETECCION).toMatchObject({
+      persistencia: "OBSERVACION_KPI",
+      detalle: "OBSERVACION_KPI",
+      historico: "OBSERVACION_KPI",
+      acciones: "OBSERVACION_KPI",
+    });
+  });
+
   it("declara los adaptadores dedicados sin confundirlos con el detalle generico", () => {
     expect(PIPELINES_KPI.COBERTURA).toMatchObject({
       persistencia: "IMPORTACION_COBERTURA",
@@ -95,12 +104,8 @@ describe("PIPELINES_KPI", () => {
   // KPIs pendientes" -- Variabilidad de lead time se activa arriba y
   // queda fuera de este grupo; los tres restantes siguen sin ninguna
   // capacidad habilitada.
-  it("mantiene cerradas todas las capacidades de los tres KPIs todavia pendientes", () => {
-    for (const codigo of [
-      "TIEMPO_DETECCION",
-      "TIEMPO_DECISION",
-      "TIEMPO_RECUPERACION",
-    ] as const) {
+  it("mantiene cerradas todas las capacidades de los dos KPIs todavia pendientes", () => {
+    for (const codigo of ["TIEMPO_DECISION", "TIEMPO_RECUPERACION"] as const) {
       expect(PIPELINES_KPI[codigo]).toMatchObject({
         persistencia: null,
         detalle: null,

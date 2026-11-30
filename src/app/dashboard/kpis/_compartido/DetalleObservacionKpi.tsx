@@ -52,7 +52,13 @@ import {
 } from "@/infra/kpis/analisisDecision";
 import { cargarHistoricoObservacionesKpi } from "@/infra/kpis/historicoObservacionKpi";
 
-type CodigoHabilitado = "OTIF" | "FILL_RATE" | "LEAD_TIME" | "STOCKOUT" | "VARIABILIDAD_LEAD_TIME";
+type CodigoHabilitado =
+  | "OTIF"
+  | "FILL_RATE"
+  | "LEAD_TIME"
+  | "STOCKOUT"
+  | "VARIABILIDAD_LEAD_TIME"
+  | "TIEMPO_DETECCION";
 
 const RUTA_HISTORIAL: Record<CodigoHabilitado, string> = {
   OTIF: "/dashboard/kpis/otif",
@@ -84,6 +90,7 @@ const RUTA_HISTORIAL: Record<CodigoHabilitado, string> = {
   // src/app/dashboard/kpis/variabilidad-lead-time/page.tsx) -- este
   // enlace nunca queda apuntando a una ruta pendiente.
   VARIABILIDAD_LEAD_TIME: "/dashboard/kpis/variabilidad-lead-time",
+  TIEMPO_DETECCION: "/dashboard/kpis/tiempo-deteccion",
 };
 
 const ETIQUETA_ESTADO_DATO: Record<string, string> = {
