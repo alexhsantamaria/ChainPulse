@@ -294,6 +294,7 @@ model Empresa {
   consultasLog ConsultaLog[]
   accionesDecisionKpi     AccionDecisionKpi[]
   observacionesOtifProveedor ObservacionOtifProveedor[]
+  incidentesOperativos IncidenteOperativo[]
 
   @@map("empresas")
 }
@@ -1093,6 +1094,7 @@ model Cadena {
   consultasLog ConsultaLog[]
   accionesDecisionKpi     AccionDecisionKpi[]
   observacionesOtifProveedor ObservacionOtifProveedor[]
+  incidentesOperativos IncidenteOperativo[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1471,6 +1473,37 @@ model ObservacionKpi {
   @@index([cadenaId])
   @@index([definicionKpiId])
   @@map("observaciones_kpi")
+}
+
+// Dominio comun de los tres KPI de respuesta a incidentes (Tiempo de
+// deteccion, decision y recuperacion). Esta tabla conserva los hitos
+// operativos crudos; ObservacionKpi sigue guardando unicamente el agregado
+// calculado para un periodo. ocurrioEn e interrumpioEn son deliberadamente
+// distintos: un incidente puede existir antes de interrumpir la operacion.
+model IncidenteOperativo {
+  id              String  @id @default(cuid())
+  empresaId       String
+  empresa         Empresa @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  cadenaId        String
+  cadena          Cadena  @relation(fields: [cadenaId], references: [id], onDelete: Cascade)
+
+  referencia      String
+  referenciaClave String
+  titulo          String
+  ocurrioEn       DateTime
+  interrumpioEn   DateTime?
+  detectadoEn     DateTime?
+  decididoEn      DateTime?
+  recuperadoEn    DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([cadenaId, referenciaClave])
+  @@index([empresaId])
+  @@index([cadenaId])
+  @@index([ocurrioEn])
+  @@map("incidentes_operativos")
 }
 
 // Incremento 5 PR3 -- OTIF Proveedor real (I5-02). Tabla DEDICADA, nunca una
