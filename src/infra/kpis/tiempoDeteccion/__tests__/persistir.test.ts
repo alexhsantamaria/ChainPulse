@@ -11,7 +11,8 @@ vi.mock("@/infra/prisma/client", () => ({
 const cadenaFindUnique = vi.fn();
 const incidenteFindMany = vi.fn();
 const observacionUpsert = vi.fn();
-const tenantClientMock = vi.fn((_empresaId: string) => ({
+const tenantClientMock = vi.fn((empresaId: string) => ({
+  __empresaId: empresaId,
   cadena: { findUnique: (...args: unknown[]) => cadenaFindUnique(...args) },
   incidenteOperativo: { findMany: (...args: unknown[]) => incidenteFindMany(...args) },
   observacionKpi: { upsert: (...args: unknown[]) => observacionUpsert(...args) },
