@@ -11,12 +11,12 @@ vi.mock("@/infra/prisma/client", () => ({
 const cadenaFindUnique = vi.fn();
 const incidenteFindMany = vi.fn();
 const observacionUpsert = vi.fn();
-const tenantClientMock = vi.fn(() => ({
+const tenantClientMock = vi.fn((_empresaId: string) => ({
   cadena: { findUnique: (...args: unknown[]) => cadenaFindUnique(...args) },
   incidenteOperativo: { findMany: (...args: unknown[]) => incidenteFindMany(...args) },
   observacionKpi: { upsert: (...args: unknown[]) => observacionUpsert(...args) },
 }));
-vi.mock("@/infra/prisma/tenantClient", () => ({ tenantClient: (...args: unknown[]) => tenantClientMock(...args) }));
+vi.mock("@/infra/prisma/tenantClient", () => ({ tenantClient: (empresaId: string) => tenantClientMock(empresaId) }));
 
 import { confirmarTiempoDeteccion, previsualizarTiempoDeteccion } from "../persistir";
 

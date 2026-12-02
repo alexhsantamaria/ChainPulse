@@ -16,10 +16,16 @@ describe("parsearPeriodoTiempoDeteccion", () => {
   });
 
   it.each([
-    [{}, "faltan campos"],
-    [{ cadenaId: "c", periodoInicio: "2026-02-30", periodoFin: "2026-03-01" }, "fecha inexistente"],
-    [{ cadenaId: "c", periodoInicio: "2026-12-02", periodoFin: "2026-12-01" }, "orden invertido"],
-  ])("rechaza datos invalidos: %s (%s)", (entrada) => {
+    { entrada: {}, descripcion: "faltan campos" },
+    {
+      entrada: { cadenaId: "c", periodoInicio: "2026-02-30", periodoFin: "2026-03-01" },
+      descripcion: "fecha inexistente",
+    },
+    {
+      entrada: { cadenaId: "c", periodoInicio: "2026-12-02", periodoFin: "2026-12-01" },
+      descripcion: "orden invertido",
+    },
+  ])("rechaza datos invalidos: $descripcion", ({ entrada }) => {
     expect(parsearPeriodoTiempoDeteccion(entrada)).toEqual({ ok: false, error: "DATOS_INVALIDOS" });
   });
 });
