@@ -101,3 +101,13 @@ Todos los `message: "..."` encontrados están dentro de `.refine()`/`.superRefin
 ## 6. Esfuerzo estimado
 
 **S-M.** El volumen de archivos (31) es manejable y la mayoría de los cambios de Zod 4 identificados como aplicables son no disruptivos (deprecados, no eliminados) o ya coinciden con el comportamiento que el repo ya exige explícitamente. El esfuerzo real está concentrado en las 2 verificaciones puntuales de la Sección 3 (enum/number) y en escribir la prueba de caracterización de la Sección 5.2 — no en reescribir validaciones existentes.
+
+## 7. Adenda — revalidación contra main @ 5f4cf1c (2026-12-02), rollback y orden entre migraciones
+
+Esta adenda se agrega en la Fase 3 de la ronda integral de cierre técnico del 2026-12-02 (ver `docs/engineering/fase3-orden-y-dependencias-migraciones-2026-12-02.md` para el detalle completo). No modifica ningún veredicto de las Secciones 1-6 anteriores, que siguen vigentes sin cambios cualitativos.
+
+**Revalidación:** se repitieron los mismos greps de este spike sobre `main @ 5f4cf1c0bb3647e523914a4357626372d3b31560`. Los archivos que importan `zod` pasan de 31 a **32**. Las 2 incógnitas que este spike dejaba explícitamente abiertas quedan cerradas: `.Enum`/`.Values` encadenados a `z.enum()` tienen **0 usos** en el repo (descarta el riesgo medio de la Sección 3.2), y de los usos de `z.number()`, exactamente **3 sitios** encadenan `.int()` (`src/app/api/ciclos/[id]/respuestas/route.ts:14`, `src/app/api/plataforma/rf20/versiones/[versionId]/reordenar/schema.ts:4`, `src/app/api/plataforma/rf20/versiones/[versionId]/preguntas/schema.ts:5`), ninguno usa `.safe()` — todos sobre valores enteros pequeños (calificaciones 1-5, campos de orden), coherente con el veredicto "bajo-medio" ya dado, sin necesidad de revisarlo al alza. Los 4 sitios de acceso a objetos de error de la Sección 3.1 no cambiaron.
+
+**Rollback:** esta migración no toca esquema ni datos — el rollback es no fusionar la rama de implementación si la validación en copia aislada falla, o revertir el commit/deploy si la regresión aparece recién en Preview/Production. Ver el criterio común de rollback de las 5 migraciones en la Sección 2 del documento de síntesis de Fase 3.
+
+**Orden y dependencias:** Zod 4 es la migración completamente independiente de las 5 — sin dependencia técnica con Vitest 5, Prisma 7, Next.js 16 ni @sentry/nextjs 11. Orden recomendado dentro del conjunto: primera a implementar, por ser la de menor riesgo y sin ninguna coordinación pendiente con otra migración.
