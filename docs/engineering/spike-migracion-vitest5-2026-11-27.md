@@ -62,3 +62,13 @@ Es decir: **4 de las 8 vulnerabilidades no resueltas en la Fase 2** dependen exc
 ## 7. Esfuerzo estimado
 
 **M.** Más alto que el spike de Zod 4: aunque la mayoría de los cambios de Vitest 5 no aplican a este repo (tabla de la Sección 4, casi todo "No"/riesgo nulo), el único punto que sí aplica (Sección 3) exige revisión manual de 25 archivos de prueba uno por uno — no es automatizable con grep ni se puede descartar sin abrir cada archivo, a diferencia de los puntos acotados del spike de Zod.
+
+## 8. Adenda — revalidación contra main @ 5f4cf1c (2026-12-02), rollback y orden entre migraciones
+
+Esta adenda se agrega en la Fase 3 de la ronda integral de cierre técnico del 2026-12-02 (ver `docs/engineering/fase3-orden-y-dependencias-migraciones-2026-12-02.md` para el detalle completo). No modifica ningún veredicto de las Secciones 1-7 anteriores, que siguen vigentes sin cambios cualitativos.
+
+**Revalidación:** se repitieron los mismos greps de este spike sobre `main @ 5f4cf1c0bb3647e523914a4357626372d3b31560` (el repo creció con los pipelines de Tiempo de Detección/Decisión/Recuperación, Stockout zona horaria y Variabilidad desde el 27 de noviembre). Los 25 archivos en riesgo de la Sección 3 pasan a ser **27** (lista exacta y las 4 incógnitas menores de la Sección 4 ya cerradas: ver la Sección 1 del documento de síntesis de Fase 3 citado arriba). El veredicto de riesgo "medio" de la Sección 5 **no cambia**.
+
+**Rollback:** esta migración no toca esquema ni datos — el rollback es no fusionar la rama de implementación si la validación en copia aislada falla, o revertir el commit/deploy si la regresión aparece recién en Preview/Production (sin pasos de base de datos). Ver el criterio común de rollback de las 5 migraciones en la Sección 2 del documento de síntesis de Fase 3.
+
+**Orden y dependencias:** Vitest 5 no tiene dependencia de implementación con ninguna de las otras 4 migraciones de esta ronda (Zod 4, Prisma 7, Next.js 16, @sentry/nextjs 11). Comparte con @sentry/nextjs 11 el grupo de advisories `glob`/`minimatch` de la matriz de Fase 1 — esa relación es de **verificación conjunta tras implementar ambas**, no de orden de implementación (ver Sección 3 del documento de síntesis). Orden recomendado dentro del conjunto de 5: implementar junto con o después de Zod 4, antes de Prisma 7/Next.js 16/Sentry 11.
