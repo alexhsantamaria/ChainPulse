@@ -156,6 +156,10 @@ describe("esCodigoConDetalleHabilitado -- puerta del detalle generico", () => {
     expect(esCodigoConDetalleHabilitado("VARIABILIDAD_LEAD_TIME")).toBe(true);
   });
 
+  it("TIEMPO_DETECCION -> detalle generico habilitado", () => {
+    expect(esCodigoConDetalleHabilitado("TIEMPO_DETECCION")).toBe(true);
+  });
+
   // Corregido (Variabilidad de lead time, 2026-11-28): eran "los cuatro
   // KPIs pendientes" -- Variabilidad de lead time se activa arriba y
   // queda fuera de este grupo.
@@ -163,7 +167,6 @@ describe("esCodigoConDetalleHabilitado -- puerta del detalle generico", () => {
     for (const codigo of [
       "COBERTURA",
       "OTIF_PROVEEDOR",
-      "TIEMPO_DETECCION",
       "TIEMPO_DECISION",
       "TIEMPO_RECUPERACION",
     ]) {
@@ -223,11 +226,14 @@ describe("esCodigoConHistoricoHabilitado -- puerta del historico generico (segun
     expect(esCodigoConHistoricoHabilitado("VARIABILIDAD_LEAD_TIME")).toBe(true);
   });
 
+  it("TIEMPO_DETECCION -> historico generico habilitado", () => {
+    expect(esCodigoConHistoricoHabilitado("TIEMPO_DETECCION")).toBe(true);
+  });
+
   // Corregido (Variabilidad de lead time, 2026-11-28): eran "los cuatro
   // KPIs pendientes".
   it("los tres KPIs todavia pendientes -> no habilitados, no anuncian una capacidad inexistente", () => {
     for (const codigo of [
-      "TIEMPO_DETECCION",
       "TIEMPO_DECISION",
       "TIEMPO_RECUPERACION",
     ]) {
@@ -291,11 +297,14 @@ describe("esCodigoConAccionesHabilitado -- puerta de acciones genericas (tercer 
     expect(esCodigoConAccionesHabilitado("VARIABILIDAD_LEAD_TIME")).toBe(true);
   });
 
+  it("TIEMPO_DETECCION -> acciones genericas habilitadas", () => {
+    expect(esCodigoConAccionesHabilitado("TIEMPO_DETECCION")).toBe(true);
+  });
+
   // Corregido (Variabilidad de lead time, 2026-11-28): eran "los cuatro
   // KPIs pendientes".
   it("los tres KPIs todavia pendientes -> no habilitados, no anuncian una capacidad inexistente", () => {
     for (const codigo of [
-      "TIEMPO_DETECCION",
       "TIEMPO_DECISION",
       "TIEMPO_RECUPERACION",
     ]) {
