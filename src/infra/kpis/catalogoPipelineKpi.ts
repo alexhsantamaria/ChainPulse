@@ -109,10 +109,10 @@ export const PIPELINES_KPI = {
   TIEMPO_DECISION: {
     unidad: "HORAS",
     direccion: "MENOR_ES_MEJOR",
-    persistencia: null,
-    detalle: null,
-    historico: null,
-    acciones: null,
+    persistencia: "OBSERVACION_KPI",
+    detalle: "OBSERVACION_KPI",
+    historico: "OBSERVACION_KPI",
+    acciones: "OBSERVACION_KPI",
   },
   TIEMPO_RECUPERACION: {
     unidad: "HORAS",
