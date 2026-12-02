@@ -59,7 +59,8 @@ type CodigoHabilitado =
   | "STOCKOUT"
   | "VARIABILIDAD_LEAD_TIME"
   | "TIEMPO_DETECCION"
-  | "TIEMPO_DECISION";
+  | "TIEMPO_DECISION"
+  | "TIEMPO_RECUPERACION";
 
 const RUTA_HISTORIAL: Record<CodigoHabilitado, string> = {
   OTIF: "/dashboard/kpis/otif",
@@ -93,6 +94,29 @@ const RUTA_HISTORIAL: Record<CodigoHabilitado, string> = {
   VARIABILIDAD_LEAD_TIME: "/dashboard/kpis/variabilidad-lead-time",
   TIEMPO_DETECCION: "/dashboard/kpis/tiempo-deteccion",
   TIEMPO_DECISION: "/dashboard/kpis/tiempo-decision",
+  // Corte final de incidentes (Alex, 2026-12-02): Tiempo de recuperacion
+  // se habilita con el mismo patron exacto que Deteccion/Decision --
+  // mismo ensanche de tipo/mapa, mismo componente generico reutilizado.
+  // La pagina de historial /dashboard/kpis/tiempo-recuperacion SI existe
+  // desde este mismo corte.
+  TIEMPO_RECUPERACION: "/dashboard/kpis/tiempo-recuperacion",
+};
+
+// Auditoria transversal final (Alex, 2026-12-02): mensaje especifico de
+// CERO_REAL por codigo -- ver el comentario junto a su uso mas abajo.
+// Parcial a proposito: cualquier codigo sin entrada aca usa el mensaje
+// generico sin ningun cambio -- los otros 4 codigos habilitados en este
+// componente (OTIF, Fill Rate, Lead time, Stockout) quedan asi. Cobertura
+// y OTIF Proveedor ni siquiera llegan a este componente: usan su propio
+// adaptador dedicado (ver auditoria del punto 6).
+const MENSAJE_CERO_REAL_POR_CODIGO: Partial<Record<CodigoHabilitado, string>> = {
+  VARIABILIDAD_LEAD_TIME: "Variabilidad nula: los lead times evaluados fueron idénticos.",
+  TIEMPO_DETECCION:
+    "Detección inmediata: los incidentes evaluados fueron detectados en el mismo instante de su ocurrencia.",
+  TIEMPO_DECISION:
+    "Decisión inmediata: los incidentes evaluados fueron decididos en el mismo instante de su detección.",
+  TIEMPO_RECUPERACION:
+    "Recuperación inmediata: los incidentes evaluados fueron recuperados en el mismo instante de su interrupción.",
 };
 
 const ETIQUETA_ESTADO_DATO: Record<string, string> = {
@@ -315,18 +339,22 @@ export default async function DetalleObservacionKpi({ codigo, id }: { codigo: Co
             <p className="text-3xl font-semibold">{formatearValorConUnidad(observacion.valor as number, unidad)}</p>
             {estadoVisual === "CERO_REAL" && (
               <p className="mt-2 text-xs text-amber-700">
-                {/* Corregido 2026-11-30: igual que con SIN_DATOS arriba,
-                    el mensaje original de CERO_REAL ("ninguna fila
-                    evaluada cumplio el criterio") describe correctamente
-                    a los otros 5 KPI (una tasa o conteo en 0), pero es
-                    impreciso para Variabilidad de lead time -- ahi un
-                    valor 0 significa "dispersion nula, todos los lead
-                    times evaluados fueron identicos", no "ninguna fila
-                    cumplio el criterio". Mismo patron de mensaje
-                    condicional por codigo ya aplicado a SIN_DATOS. */}
-                {codigo === "VARIABILIDAD_LEAD_TIME"
-                  ? "Variabilidad nula: los lead times evaluados fueron idénticos."
-                  : "Este valor es 0 porque ninguna fila evaluada cumplió el criterio del KPI en este período -- es un resultado real, no una ausencia de datos."}
+                {/* Corregido 2026-11-30 (Variabilidad) y 2026-12-02
+                    (auditoria transversal final, los tres KPI de tiempo
+                    de incidentes): el mensaje original de CERO_REAL
+                    ("ninguna fila evaluada cumplio el criterio") describe
+                    correctamente a OTIF/Fill Rate/Stockout/Lead time (una
+                    tasa, conteo o promedio de cantidades en 0), pero es
+                    impreciso para cualquier KPI de TIEMPO: ahi un valor 0
+                    significa "el intervalo entre los dos hitos fue
+                    instantaneo", nunca "ninguna fila cumplio un
+                    criterio". MENSAJE_CERO_REAL_POR_CODIGO cubre los 4
+                    casos especiales conocidos (Variabilidad + los 3 KPI
+                    de tiempo de incidentes); cualquier otro codigo sigue
+                    usando el mensaje generico de abajo sin ningun
+                    cambio. */}
+                {MENSAJE_CERO_REAL_POR_CODIGO[codigo] ??
+                  "Este valor es 0 porque ninguna fila evaluada cumplió el criterio del KPI en este período -- es un resultado real, no una ausencia de datos."}
               </p>
             )}
           </>
