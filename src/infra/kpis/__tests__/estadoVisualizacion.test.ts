@@ -164,15 +164,17 @@ describe("esCodigoConDetalleHabilitado -- puerta del detalle generico", () => {
     expect(esCodigoConDetalleHabilitado("TIEMPO_DECISION")).toBe(true);
   });
 
-  // Corregido (Variabilidad de lead time, 2026-11-28): eran "los cuatro
-  // KPIs pendientes" -- Variabilidad de lead time se activa arriba y
-  // queda fuera de este grupo.
-  it("los detalles dedicados y el KPI todavia pendiente no abren la pagina generica", () => {
-    for (const codigo of [
-      "COBERTURA",
-      "OTIF_PROVEEDOR",
-      "TIEMPO_RECUPERACION",
-    ]) {
+  it("TIEMPO_RECUPERACION -> detalle generico habilitado", () => {
+    expect(esCodigoConDetalleHabilitado("TIEMPO_RECUPERACION")).toBe(true);
+  });
+
+  // Corte final de incidentes (Alex, 2026-12-02): con Tiempo de
+  // recuperacion habilitado arriba, ya no queda ningun KPI funcional
+  // "pendiente" en el catalogo -- los unicos dos codigos que no abren la
+  // pagina generica de detalle son los que tienen adaptador dedicado
+  // propio (Cobertura, OTIF Proveedor), nunca por falta de activacion.
+  it("los detalles dedicados nunca abren la pagina generica", () => {
+    for (const codigo of ["COBERTURA", "OTIF_PROVEEDOR"]) {
       expect(esCodigoConDetalleHabilitado(codigo)).toBe(false);
     }
   });
@@ -237,15 +239,15 @@ describe("esCodigoConHistoricoHabilitado -- puerta del historico generico (segun
     expect(esCodigoConHistoricoHabilitado("TIEMPO_DECISION")).toBe(true);
   });
 
-  // Corregido (Variabilidad de lead time, 2026-11-28): eran "los cuatro
-  // KPIs pendientes".
-  it("el KPI todavia pendiente -> no habilitado, no anuncia una capacidad inexistente", () => {
-    for (const codigo of [
-      "TIEMPO_RECUPERACION",
-    ]) {
-      expect(esCodigoConHistoricoHabilitado(codigo)).toBe(false);
-    }
+  it("TIEMPO_RECUPERACION -> historico generico habilitado", () => {
+    expect(esCodigoConHistoricoHabilitado("TIEMPO_RECUPERACION")).toBe(true);
   });
+
+  // Corte final de incidentes (Alex, 2026-12-02): con Tiempo de
+  // recuperacion habilitado arriba, ya no queda ningun KPI funcional
+  // "pendiente" -- OTIF Proveedor sigue siendo el unico codigo generico
+  // fuera del historico (adaptador dedicado, nunca por falta de
+  // activacion; Cobertura SI declara historico, ver prueba de arriba).
 
   it("código desconocido o vacío -> no habilitado, nunca revienta (configuracion===null, no undefined!==null)", () => {
     expect(esCodigoConHistoricoHabilitado("")).toBe(false);
@@ -311,15 +313,14 @@ describe("esCodigoConAccionesHabilitado -- puerta de acciones genericas (tercer 
     expect(esCodigoConAccionesHabilitado("TIEMPO_DECISION")).toBe(true);
   });
 
-  // Corregido (Variabilidad de lead time, 2026-11-28): eran "los cuatro
-  // KPIs pendientes".
-  it("el KPI todavia pendiente -> no habilitado, no anuncia una capacidad inexistente", () => {
-    for (const codigo of [
-      "TIEMPO_RECUPERACION",
-    ]) {
-      expect(esCodigoConAccionesHabilitado(codigo)).toBe(false);
-    }
+  it("TIEMPO_RECUPERACION -> acciones genericas habilitadas", () => {
+    expect(esCodigoConAccionesHabilitado("TIEMPO_RECUPERACION")).toBe(true);
   });
+
+  // Corte final de incidentes (Alex, 2026-12-02): con Tiempo de
+  // recuperacion habilitado arriba, ya no queda ningun KPI funcional
+  // "pendiente" -- OTIF Proveedor sigue siendo el unico codigo generico
+  // sin acciones (nunca las tuvo, ver prueba de arriba).
 
   it("código desconocido o vacío -> no habilitado, nunca revienta (configuracion===null, no undefined!==null)", () => {
     expect(esCodigoConAccionesHabilitado("")).toBe(false);

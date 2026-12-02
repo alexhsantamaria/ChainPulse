@@ -334,6 +334,72 @@ describe("DetalleObservacionKpi -- mensaje de datos insuficientes por codigo (co
     );
     expect(html).not.toContain("Variabilidad nula");
   });
+
+  it("TIEMPO_DETECCION con valor 0 -- muestra el mensaje ESPECIFICO, nunca el generico de CERO_REAL (auditoria transversal 2026-12-02)", async () => {
+    observacionKpiFindFirstMock.mockResolvedValue(
+      observacionBase({
+        valor: 0,
+        numerador: 0,
+        denominador: 3,
+        definicionKpiId: "def-tiempo-deteccion",
+        definicionKpi: { nombre: "Tiempo de deteccion", formula: "promedio de horas entre dos hitos del incidente", unidad: "horas" },
+      }),
+    );
+    const { default: DetalleObservacionKpi } = await import("../DetalleObservacionKpi");
+
+    const elemento = (await DetalleObservacionKpi({ codigo: "TIEMPO_DETECCION", id: "obs-deteccion-cero" })) as ReactElement;
+    const html = renderToStaticMarkup(elemento);
+
+    expect(html).toContain(
+      "Detección inmediata: los incidentes evaluados fueron detectados en el mismo instante de su ocurrencia.",
+    );
+    expect(html).not.toContain("ninguna fila evaluada cumplió el criterio del KPI");
+    expect(html).not.toContain("Variabilidad nula");
+  });
+
+  it("TIEMPO_DECISION con valor 0 -- muestra el mensaje ESPECIFICO, nunca el generico de CERO_REAL (auditoria transversal 2026-12-02)", async () => {
+    observacionKpiFindFirstMock.mockResolvedValue(
+      observacionBase({
+        valor: 0,
+        numerador: 0,
+        denominador: 3,
+        definicionKpiId: "def-tiempo-decision",
+        definicionKpi: { nombre: "Tiempo de decision", formula: "promedio de horas entre dos hitos del incidente", unidad: "horas" },
+      }),
+    );
+    const { default: DetalleObservacionKpi } = await import("../DetalleObservacionKpi");
+
+    const elemento = (await DetalleObservacionKpi({ codigo: "TIEMPO_DECISION", id: "obs-decision-cero" })) as ReactElement;
+    const html = renderToStaticMarkup(elemento);
+
+    expect(html).toContain(
+      "Decisión inmediata: los incidentes evaluados fueron decididos en el mismo instante de su detección.",
+    );
+    expect(html).not.toContain("ninguna fila evaluada cumplió el criterio del KPI");
+    expect(html).not.toContain("Variabilidad nula");
+  });
+
+  it("TIEMPO_RECUPERACION con valor 0 -- muestra el mensaje ESPECIFICO, nunca el generico de CERO_REAL (auditoria transversal 2026-12-02)", async () => {
+    observacionKpiFindFirstMock.mockResolvedValue(
+      observacionBase({
+        valor: 0,
+        numerador: 0,
+        denominador: 3,
+        definicionKpiId: "def-tiempo-recuperacion",
+        definicionKpi: { nombre: "Tiempo de recuperacion", formula: "promedio de horas entre dos hitos del incidente", unidad: "horas" },
+      }),
+    );
+    const { default: DetalleObservacionKpi } = await import("../DetalleObservacionKpi");
+
+    const elemento = (await DetalleObservacionKpi({ codigo: "TIEMPO_RECUPERACION", id: "obs-recuperacion-cero" })) as ReactElement;
+    const html = renderToStaticMarkup(elemento);
+
+    expect(html).toContain(
+      "Recuperación inmediata: los incidentes evaluados fueron recuperados en el mismo instante de su interrupción.",
+    );
+    expect(html).not.toContain("ninguna fila evaluada cumplió el criterio del KPI");
+    expect(html).not.toContain("Variabilidad nula");
+  });
 });
 
 describe("DetalleObservacionKpi -- analisis y decision (Incremento 4 PR2)", () => {

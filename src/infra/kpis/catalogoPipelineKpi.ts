@@ -114,13 +114,16 @@ export const PIPELINES_KPI = {
     historico: "OBSERVACION_KPI",
     acciones: "OBSERVACION_KPI",
   },
+  // Corte final de incidentes (Alex, 2026-12-02): Tiempo de recuperacion
+  // se habilita con el mismo patron exacto que Deteccion/Decision -- las
+  // 4 capacidades genericas sobre ObservacionKpi, nada dedicado.
   TIEMPO_RECUPERACION: {
     unidad: "HORAS",
     direccion: "MENOR_ES_MEJOR",
-    persistencia: null,
-    detalle: null,
-    historico: null,
-    acciones: null,
+    persistencia: "OBSERVACION_KPI",
+    detalle: "OBSERVACION_KPI",
+    historico: "OBSERVACION_KPI",
+    acciones: "OBSERVACION_KPI",
   },
 } as const satisfies Record<CodigoKpi, ConfiguracionPipelineKpi>;
 

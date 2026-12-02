@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CODIGOS_KPI } from "../../../engine/kpis";
-import { obtenerConfiguracionPipelineKpi, PIPELINES_KPI } from "../catalogoPipelineKpi";
+import { obtenerConfiguracionPipelineKpi, PIPELINES_KPI, type ConfiguracionPipelineKpi } from "../catalogoPipelineKpi";
 
 describe("PIPELINES_KPI", () => {
   it("cubre exhaustivamente los 10 codigos canonicos, sin entradas extra", () => {
@@ -102,24 +102,42 @@ describe("PIPELINES_KPI", () => {
     });
   });
 
-  // Corregido incremento 5 (Alex, 2026-11-27): eran "los seis KPIs
-  // pendientes" hasta este incremento -- Lead time se activa arriba
-  // (primer test de este describe) y queda fuera de este grupo; los
-  // cinco restantes siguen sin ninguna capacidad habilitada.
-  // Corregido (Stockout, 2026-11-28): eran "los cinco KPIs pendientes" --
-  // Stockout se activa arriba y queda fuera de este grupo; los cuatro
-  // restantes siguen sin ninguna capacidad habilitada.
-  // Corregido (Variabilidad de lead time, 2026-11-28): eran "los cuatro
-  // KPIs pendientes" -- Variabilidad de lead time se activa arriba y
-  // queda fuera de este grupo; los tres restantes siguen sin ninguna
-  // capacidad habilitada.
-  it("mantiene cerradas todas las capacidades del KPI todavia pendiente", () => {
+  // Corte final de incidentes (Alex, 2026-12-02): Tiempo de recuperacion
+  // era el ultimo de los diez codigos sin ninguna capacidad habilitada --
+  // con este corte ya no queda ningun KPI funcional "pendiente" en el
+  // catalogo (ver auditoria transversal final, docs/engineering/
+  // entrega-tiempo-recuperacion-auditoria-final-2026-12-02.md).
+  it("declara Tiempo de recuperacion con las capacidades genericas sobre incidentes operativos", () => {
     expect(PIPELINES_KPI.TIEMPO_RECUPERACION).toMatchObject({
-      persistencia: null,
-      detalle: null,
-      historico: null,
-      acciones: null,
+      persistencia: "OBSERVACION_KPI",
+      detalle: "OBSERVACION_KPI",
+      historico: "OBSERVACION_KPI",
+      acciones: "OBSERVACION_KPI",
     });
+  });
+
+  // Auditoria transversal final (Alex, 2026-12-02): con Tiempo de
+  // recuperacion habilitado arriba, los diez codigos canonicos quedan
+  // clasificados: 8 con el adaptador generico OBSERVACION_KPI (OTIF,
+  // Fill Rate, Lead time, Stockout, Variabilidad de lead time, los tres
+  // KPI de tiempo de incidentes) y 2 con adaptador dedicado propio
+  // (Cobertura, OTIF Proveedor) -- ningun codigo queda ya sin ninguna
+  // capacidad habilitada.
+  it("no deja ningun codigo del catalogo sin ninguna capacidad habilitada", () => {
+    for (const codigo of CODIGOS_KPI) {
+      // PIPELINES_KPI es `as const satisfies Record<...>`: cada clave
+      // tiene un tipo literal propio heterogeneo, asi que indexarlo con
+      // un `codigo` generico (no un literal especifico) colapsa a `never`
+      // en TS -- de ahi el cast explicito al tipo ancho comun, el mismo
+      // que ya usa ConfiguracionPipelineKpi en catalogoPipelineKpi.ts.
+      const configuracion = PIPELINES_KPI[codigo] as ConfiguracionPipelineKpi;
+      const algunaCapacidad =
+        configuracion.persistencia !== null ||
+        configuracion.detalle !== null ||
+        configuracion.historico !== null ||
+        configuracion.acciones !== null;
+      expect(algunaCapacidad).toBe(true);
+    }
   });
 
   it("expresa direccion y unidad sin forzar una direccion artificial para Cobertura", () => {
