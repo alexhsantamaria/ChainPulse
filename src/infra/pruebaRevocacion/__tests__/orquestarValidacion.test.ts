@@ -114,6 +114,7 @@ function clienteAdminRolOk(tx: ReturnType<typeof txEscenarioC> = txEscenarioC())
       .fn()
       .mockResolvedValueOnce([{ usuario_actual: "neondb_owner", base_actual: "chainpulse_prueba", esquema_actual: "public" }])
       .mockResolvedValueOnce([{ rolbypassrls: false, rolsuper: false }]),
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- firma de $transaction(fn, options) de Prisma: _opciones debe existir para que la forma del mock coincida con la real, pero este mock no la lee.
     $transaction: vi.fn(async (fn: (tx: unknown) => Promise<void>, _opciones?: unknown) => {
       await fn(tx);
     }),

@@ -412,7 +412,6 @@ describe("eliminarUsuarioConProteccionConcurrente() -- funcion REAL, rol ADMIN r
         // null (SET NULL del lado del borrado), nunca un id huerfano --
         // pero NINGUN lado recibio un error avisando de la perdida.
         expect(importacionFinal?.confirmadaPorId).toBeNull();
-        // eslint-disable-next-line no-console -- constancia deliberada, no un error de la prueba en si.
         console.warn(
           "[integracion:real:prueba2] CASO DE RIESGO reproducido esta corrida: la confirmacion (B, READ " +
             "COMMITTED) commiteo y el borrado (A, SERIALIZABLE) igual se aplico -- confirmadaPorId quedo en " +
