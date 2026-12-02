@@ -105,3 +105,111 @@ describe("DashboardPage -- navegabilidad hacia Consultas (Incremento 5, catálog
     expect(ultimoCierreLink).toBeGreaterThan(ultimaGuardiaRol);
   });
 });
+
+describe("DashboardPage -- navegabilidad hacia Stockout (piloto) (Fase 5, correccion 2026-12-02 -- Hallazgo 2 de fase4-auditoria-estructural-10-kpis-2026-12-02.md: el KPI existia y funcionaba por URL directa, pero no tenia ningun enlace de entrada en el panel, mismo defecto que ya se habia corregido antes para OTIF/Fill Rate, Preview del commit dab005f 2026-10-10)", () => {
+  const codigoFuente = readFileSync(RUTA_PANEL, "utf-8").replace(/\r\n?/g, "\n");
+
+  it('existe un enlace visible hacia /dashboard/kpis/stockout desde el panel', () => {
+    expect(codigoFuente).toContain('href="/dashboard/kpis/stockout"');
+  });
+
+  it("el enlace tiene una etiqueta clara para declarar Stockout (piloto)", () => {
+    expect(codigoFuente).toContain("Declarar Stockout (piloto)");
+  });
+
+  it("el enlace a Declarar Stockout (piloto), igual que los demas KPIs declarables, queda reservado a ADMINISTRADOR", () => {
+    expect(codigoFuente).toContain(
+      '{sesion.rol === "ADMINISTRADOR" && (\n          <Link\n            href="/dashboard/kpis/stockout"',
+    );
+  });
+});
+
+describe("DashboardPage -- navegabilidad hacia Lead time (piloto) (Fase 5, correccion 2026-12-02 -- Hallazgo 2 de fase4-auditoria-estructural-10-kpis-2026-12-02.md: el KPI existia y funcionaba por URL directa, pero no tenia ningun enlace de entrada en el panel, mismo defecto que ya se habia corregido antes para OTIF/Fill Rate, Preview del commit dab005f 2026-10-10)", () => {
+  const codigoFuente = readFileSync(RUTA_PANEL, "utf-8").replace(/\r\n?/g, "\n");
+
+  it('existe un enlace visible hacia /dashboard/kpis/lead-time desde el panel', () => {
+    expect(codigoFuente).toContain('href="/dashboard/kpis/lead-time"');
+  });
+
+  it("el enlace tiene una etiqueta clara para declarar Lead time (piloto)", () => {
+    expect(codigoFuente).toContain("Declarar Lead time (piloto)");
+  });
+
+  it("el enlace a Declarar Lead time (piloto), igual que los demas KPIs declarables, queda reservado a ADMINISTRADOR", () => {
+    expect(codigoFuente).toContain(
+      '{sesion.rol === "ADMINISTRADOR" && (\n          <Link\n            href="/dashboard/kpis/lead-time"',
+    );
+  });
+});
+
+describe("DashboardPage -- navegabilidad hacia Variabilidad de lead time (piloto) (Fase 5, correccion 2026-12-02 -- Hallazgo 2 de fase4-auditoria-estructural-10-kpis-2026-12-02.md: el KPI existia y funcionaba por URL directa, pero no tenia ningun enlace de entrada en el panel, mismo defecto que ya se habia corregido antes para OTIF/Fill Rate, Preview del commit dab005f 2026-10-10)", () => {
+  const codigoFuente = readFileSync(RUTA_PANEL, "utf-8").replace(/\r\n?/g, "\n");
+
+  it('existe un enlace visible hacia /dashboard/kpis/variabilidad-lead-time desde el panel', () => {
+    expect(codigoFuente).toContain('href="/dashboard/kpis/variabilidad-lead-time"');
+  });
+
+  it("el enlace tiene una etiqueta clara para declarar Variabilidad de lead time (piloto)", () => {
+    expect(codigoFuente).toContain("Declarar Variabilidad de lead time (piloto)");
+  });
+
+  it("el enlace a Declarar Variabilidad de lead time (piloto), igual que los demas KPIs declarables, queda reservado a ADMINISTRADOR", () => {
+    expect(codigoFuente).toContain(
+      '{sesion.rol === "ADMINISTRADOR" && (\n          <Link\n            href="/dashboard/kpis/variabilidad-lead-time"',
+    );
+  });
+});
+
+describe("DashboardPage -- navegabilidad hacia Tiempo de deteccion (piloto) (Fase 5, correccion 2026-12-02 -- Hallazgo 2 de fase4-auditoria-estructural-10-kpis-2026-12-02.md: el KPI existia y funcionaba por URL directa, pero no tenia ningun enlace de entrada en el panel, mismo defecto que ya se habia corregido antes para OTIF/Fill Rate, Preview del commit dab005f 2026-10-10)", () => {
+  const codigoFuente = readFileSync(RUTA_PANEL, "utf-8").replace(/\r\n?/g, "\n");
+
+  it('existe un enlace visible hacia /dashboard/kpis/tiempo-deteccion desde el panel', () => {
+    expect(codigoFuente).toContain('href="/dashboard/kpis/tiempo-deteccion"');
+  });
+
+  it("el enlace tiene una etiqueta clara para declarar Tiempo de detección (piloto)", () => {
+    expect(codigoFuente).toContain("Declarar Tiempo de detección (piloto)");
+  });
+
+  it("el enlace a Declarar Tiempo de detección (piloto), igual que los demas KPIs declarables, queda reservado a ADMINISTRADOR", () => {
+    expect(codigoFuente).toContain(
+      '{sesion.rol === "ADMINISTRADOR" && (\n          <Link\n            href="/dashboard/kpis/tiempo-deteccion"',
+    );
+  });
+});
+
+describe("DashboardPage -- navegabilidad hacia Tiempo de decision (piloto) (Fase 5, correccion 2026-12-02 -- Hallazgo 2 de fase4-auditoria-estructural-10-kpis-2026-12-02.md: el KPI existia y funcionaba por URL directa, pero no tenia ningun enlace de entrada en el panel, mismo defecto que ya se habia corregido antes para OTIF/Fill Rate, Preview del commit dab005f 2026-10-10)", () => {
+  const codigoFuente = readFileSync(RUTA_PANEL, "utf-8").replace(/\r\n?/g, "\n");
+
+  it('existe un enlace visible hacia /dashboard/kpis/tiempo-decision desde el panel', () => {
+    expect(codigoFuente).toContain('href="/dashboard/kpis/tiempo-decision"');
+  });
+
+  it("el enlace tiene una etiqueta clara para declarar Tiempo de decisión (piloto)", () => {
+    expect(codigoFuente).toContain("Declarar Tiempo de decisión (piloto)");
+  });
+
+  it("el enlace a Declarar Tiempo de decisión (piloto), igual que los demas KPIs declarables, queda reservado a ADMINISTRADOR", () => {
+    expect(codigoFuente).toContain(
+      '{sesion.rol === "ADMINISTRADOR" && (\n          <Link\n            href="/dashboard/kpis/tiempo-decision"',
+    );
+  });
+});
+
+describe("DashboardPage -- navegabilidad hacia Tiempo de recuperacion (piloto) (Fase 5, correccion 2026-12-02 -- Hallazgo 2 de fase4-auditoria-estructural-10-kpis-2026-12-02.md: el KPI existia y funcionaba por URL directa, pero no tenia ningun enlace de entrada en el panel, mismo defecto que ya se habia corregido antes para OTIF/Fill Rate, Preview del commit dab005f 2026-10-10)", () => {
+  const codigoFuente = readFileSync(RUTA_PANEL, "utf-8").replace(/\r\n?/g, "\n");
+
+  it('existe un enlace visible hacia /dashboard/kpis/tiempo-recuperacion desde el panel', () => {
+    expect(codigoFuente).toContain('href="/dashboard/kpis/tiempo-recuperacion"');
+  });
+
+  it("el enlace tiene una etiqueta clara para declarar Tiempo de recuperación (piloto)", () => {
+    expect(codigoFuente).toContain("Declarar Tiempo de recuperación (piloto)");
+  });
+
+  it("el enlace a Declarar Tiempo de recuperación (piloto), igual que los demas KPIs declarables, queda reservado a ADMINISTRADOR", () => {
+    expect(codigoFuente).toContain(
+      '{sesion.rol === "ADMINISTRADOR" && (\n          <Link\n            href="/dashboard/kpis/tiempo-recuperacion"',
+    );
+  });
+});

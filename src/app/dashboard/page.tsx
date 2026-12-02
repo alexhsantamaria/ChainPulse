@@ -136,6 +136,72 @@ export default async function DashboardPage() {
             </p>
           </Link>
         )}
+        {sesion.rol === "ADMINISTRADOR" && (
+          <Link
+            href="/dashboard/kpis/stockout"
+            className="rounded border border-slate-200 p-4 hover:border-slate-400 sm:col-span-2"
+          >
+            <p className="text-sm text-slate-500">Declarar Stockout (piloto)</p>
+            <p className="mt-2 text-sm text-slate-600">
+              Declarar observaciones de Stockout (manual o pegado) y ver el historial declarado →
+            </p>
+          </Link>
+        )}
+        {sesion.rol === "ADMINISTRADOR" && (
+          <Link
+            href="/dashboard/kpis/lead-time"
+            className="rounded border border-slate-200 p-4 hover:border-slate-400 sm:col-span-2"
+          >
+            <p className="text-sm text-slate-500">Declarar Lead time (piloto)</p>
+            <p className="mt-2 text-sm text-slate-600">
+              Declarar observaciones de Lead time (manual o pegado) y ver el historial declarado →
+            </p>
+          </Link>
+        )}
+        {sesion.rol === "ADMINISTRADOR" && (
+          <Link
+            href="/dashboard/kpis/variabilidad-lead-time"
+            className="rounded border border-slate-200 p-4 hover:border-slate-400 sm:col-span-2"
+          >
+            <p className="text-sm text-slate-500">Declarar Variabilidad de lead time (piloto)</p>
+            <p className="mt-2 text-sm text-slate-600">
+              Declarar observaciones de Variabilidad de lead time (manual o pegado) y ver el historial declarado →
+            </p>
+          </Link>
+        )}
+        {sesion.rol === "ADMINISTRADOR" && (
+          <Link
+            href="/dashboard/kpis/tiempo-deteccion"
+            className="rounded border border-slate-200 p-4 hover:border-slate-400 sm:col-span-2"
+          >
+            <p className="text-sm text-slate-500">Declarar Tiempo de detección (piloto)</p>
+            <p className="mt-2 text-sm text-slate-600">
+              Declarar observaciones de Tiempo de detección (manual o pegado) y ver el historial declarado →
+            </p>
+          </Link>
+        )}
+        {sesion.rol === "ADMINISTRADOR" && (
+          <Link
+            href="/dashboard/kpis/tiempo-decision"
+            className="rounded border border-slate-200 p-4 hover:border-slate-400 sm:col-span-2"
+          >
+            <p className="text-sm text-slate-500">Declarar Tiempo de decisión (piloto)</p>
+            <p className="mt-2 text-sm text-slate-600">
+              Declarar observaciones de Tiempo de decisión (manual o pegado) y ver el historial declarado →
+            </p>
+          </Link>
+        )}
+        {sesion.rol === "ADMINISTRADOR" && (
+          <Link
+            href="/dashboard/kpis/tiempo-recuperacion"
+            className="rounded border border-slate-200 p-4 hover:border-slate-400 sm:col-span-2"
+          >
+            <p className="text-sm text-slate-500">Declarar Tiempo de recuperación (piloto)</p>
+            <p className="mt-2 text-sm text-slate-600">
+              Declarar observaciones de Tiempo de recuperación (manual o pegado) y ver el historial declarado →
+            </p>
+          </Link>
+        )}
       </div>
 
       {totalEslabones === 0 && (
