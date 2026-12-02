@@ -26,7 +26,7 @@ const RUTA_PACKAGE_JSON_SIMULADA = "/proyecto/node_modules/prisma/package.json";
 const BIN_RELATIVO_SIMULADO = "build/index.js";
 const RUTA_CLI_RESUELTA = join(dirname(RUTA_PACKAGE_JSON_SIMULADA), BIN_RELATIVO_SIMULADO);
 
-function depsResolucionOk(rutaCli: string = RUTA_CLI_RESUELTA) {
+function depsResolucionOk() {
   return {
     resolverPackageJson: vi.fn().mockReturnValue(RUTA_PACKAGE_JSON_SIMULADA),
     leerArchivo: vi.fn().mockReturnValue(JSON.stringify({ bin: { prisma: BIN_RELATIVO_SIMULADO } })),

@@ -52,6 +52,7 @@ function txSinCascadas(opciones: { deleteCount?: number } = {}) {
 
 function clienteAdminTransaccionReal(tx: ReturnType<typeof txSinCascadas>) {
   return {
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- firma de $transaction(fn, options) de Prisma: _opciones debe existir para que la forma del mock coincida con la real, pero este mock no la lee.
     $transaction: vi.fn(async (fn: (tx: unknown) => Promise<void>, _opciones: unknown) => {
       await fn(tx);
     }),

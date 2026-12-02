@@ -4,7 +4,7 @@
 // prueba toca Postgres ni el disco real.
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { destinoConfirmado } from "../destinoPrueba";
-import { emailUsuario, nombreEmpresa, SUFIJOS_USUARIO } from "../manifiesto";
+import { emailUsuario, SUFIJOS_USUARIO } from "../manifiesto";
 
 const logErrorMock = vi.fn();
 vi.mock("../../log", () => ({ logError: (...args: unknown[]) => logErrorMock(...args) }));
