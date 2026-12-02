@@ -58,7 +58,8 @@ type CodigoHabilitado =
   | "LEAD_TIME"
   | "STOCKOUT"
   | "VARIABILIDAD_LEAD_TIME"
-  | "TIEMPO_DETECCION";
+  | "TIEMPO_DETECCION"
+  | "TIEMPO_DECISION";
 
 const RUTA_HISTORIAL: Record<CodigoHabilitado, string> = {
   OTIF: "/dashboard/kpis/otif",
@@ -91,6 +92,7 @@ const RUTA_HISTORIAL: Record<CodigoHabilitado, string> = {
   // enlace nunca queda apuntando a una ruta pendiente.
   VARIABILIDAD_LEAD_TIME: "/dashboard/kpis/variabilidad-lead-time",
   TIEMPO_DETECCION: "/dashboard/kpis/tiempo-deteccion",
+  TIEMPO_DECISION: "/dashboard/kpis/tiempo-decision",
 };
 
 const ETIQUETA_ESTADO_DATO: Record<string, string> = {

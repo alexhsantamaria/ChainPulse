@@ -160,14 +160,17 @@ describe("esCodigoConDetalleHabilitado -- puerta del detalle generico", () => {
     expect(esCodigoConDetalleHabilitado("TIEMPO_DETECCION")).toBe(true);
   });
 
+  it("TIEMPO_DECISION -> detalle generico habilitado", () => {
+    expect(esCodigoConDetalleHabilitado("TIEMPO_DECISION")).toBe(true);
+  });
+
   // Corregido (Variabilidad de lead time, 2026-11-28): eran "los cuatro
   // KPIs pendientes" -- Variabilidad de lead time se activa arriba y
   // queda fuera de este grupo.
-  it("los detalles dedicados y los tres KPIs todavia pendientes no abren la pagina generica", () => {
+  it("los detalles dedicados y el KPI todavia pendiente no abren la pagina generica", () => {
     for (const codigo of [
       "COBERTURA",
       "OTIF_PROVEEDOR",
-      "TIEMPO_DECISION",
       "TIEMPO_RECUPERACION",
     ]) {
       expect(esCodigoConDetalleHabilitado(codigo)).toBe(false);
@@ -230,11 +233,14 @@ describe("esCodigoConHistoricoHabilitado -- puerta del historico generico (segun
     expect(esCodigoConHistoricoHabilitado("TIEMPO_DETECCION")).toBe(true);
   });
 
+  it("TIEMPO_DECISION -> historico generico habilitado", () => {
+    expect(esCodigoConHistoricoHabilitado("TIEMPO_DECISION")).toBe(true);
+  });
+
   // Corregido (Variabilidad de lead time, 2026-11-28): eran "los cuatro
   // KPIs pendientes".
-  it("los tres KPIs todavia pendientes -> no habilitados, no anuncian una capacidad inexistente", () => {
+  it("el KPI todavia pendiente -> no habilitado, no anuncia una capacidad inexistente", () => {
     for (const codigo of [
-      "TIEMPO_DECISION",
       "TIEMPO_RECUPERACION",
     ]) {
       expect(esCodigoConHistoricoHabilitado(codigo)).toBe(false);
@@ -301,11 +307,14 @@ describe("esCodigoConAccionesHabilitado -- puerta de acciones genericas (tercer 
     expect(esCodigoConAccionesHabilitado("TIEMPO_DETECCION")).toBe(true);
   });
 
+  it("TIEMPO_DECISION -> acciones genericas habilitadas", () => {
+    expect(esCodigoConAccionesHabilitado("TIEMPO_DECISION")).toBe(true);
+  });
+
   // Corregido (Variabilidad de lead time, 2026-11-28): eran "los cuatro
   // KPIs pendientes".
-  it("los tres KPIs todavia pendientes -> no habilitados, no anuncian una capacidad inexistente", () => {
+  it("el KPI todavia pendiente -> no habilitado, no anuncia una capacidad inexistente", () => {
     for (const codigo of [
-      "TIEMPO_DECISION",
       "TIEMPO_RECUPERACION",
     ]) {
       expect(esCodigoConAccionesHabilitado(codigo)).toBe(false);
