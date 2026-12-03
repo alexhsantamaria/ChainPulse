@@ -7,6 +7,7 @@
 // Prisma.
 import { PgBoss } from "pg-boss";
 import { logError } from "../log";
+import { normalizarSslPostgres } from "../prisma/normalizarSsl";
 
 const globalForBoss = globalThis as unknown as { pgBoss?: PgBoss };
 
@@ -22,7 +23,7 @@ const globalForBoss = globalThis as unknown as { pgBoss?: PgBoss };
 export async function obtenerBoss(): Promise<PgBoss> {
   if (!globalForBoss.pgBoss) {
     const boss = new PgBoss({
-      connectionString: process.env.DATABASE_URL,
+      connectionString: normalizarSslPostgres(process.env.DATABASE_URL),
       schema: "pgboss",
       supervise: false, // sin temporizadores de mantenimiento en un proceso serverless de vida corta
       schedule: false, // el disparo es externo (Vercel Cron/GitHub Actions), no el scheduler interno de pg-boss
