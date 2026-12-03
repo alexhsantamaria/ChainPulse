@@ -90,14 +90,16 @@ describe("obtenerBoss", () => {
     expect((boss1 as unknown as EventEmitter).listenerCount("error")).toBe(1);
   });
 
-  it("no agrega, quita ni modifica ninguna opcion de PgBoss (timeouts, reintentos, supervise, schedule, etc.)", async () => {
+  it("normaliza sslmode sin modificar las demas opciones de PgBoss", async () => {
     const { obtenerBoss } = await import("../pgBoss");
-    process.env.DATABASE_URL = "postgres://usuario-de-prueba@host-de-prueba/db-de-prueba";
+    process.env.DATABASE_URL =
+      "postgres://usuario-de-prueba@host-de-prueba/db-de-prueba?sslmode=require&application_name=chainpulse";
 
     await obtenerBoss();
 
     expect(PgBossConstructorMock).toHaveBeenCalledWith({
-      connectionString: "postgres://usuario-de-prueba@host-de-prueba/db-de-prueba",
+      connectionString:
+        "postgres://usuario-de-prueba@host-de-prueba/db-de-prueba?sslmode=verify-full&application_name=chainpulse",
       schema: "pgboss",
       supervise: false,
       schedule: false,
