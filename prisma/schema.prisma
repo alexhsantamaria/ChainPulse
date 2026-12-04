@@ -127,6 +127,13 @@ enum DimensionDiagnostico {
 enum RolUsuarioPlataforma {
   CURADOR_METODOLOGICO
   ADMINISTRADOR_PLATAFORMA
+  // Incremento 6 (Investigacion) -- reutiliza UsuarioPlataforma/
+  // login_lookup_plataforma() tal cual, mismo regimen non-tenant que los
+  // dos roles de arriba (MFA, rate limit, sessionPlataforma.ts). No se
+  // crea un sistema de autenticacion nuevo para este actor. El guard de
+  // autorizacion fina (equivalente a exigirRolAdministradorPlataforma())
+  // se agrega en el PR de "camino de acceso" de este incremento, no aqui.
+  INVESTIGADOR
 }
 
 // Incremento 2 (Seccion 18.3.A) — patron de versionado nativo en BD:
@@ -727,6 +734,8 @@ model UsuarioPlataforma {
   cuestionariosPublicados CuestionarioVersion[]
   definicionesKpiCuradas  DefinicionKpi[]
   bitacorasVersion        BitacoraVersionCuestionario[]
+  preguntasSugeridasCuradas    PreguntaSugerida[]
+  bitacorasAccesoInvestigador  BitacoraAccesoInvestigador[]
 
   @@map("usuarios_plataforma")
 }
@@ -875,6 +884,7 @@ model EvaluacionExpresV2 {
   consentimientos     ConsentimientoExpres[]
   hallazgos           HallazgoExpres[]
   solicitudesDerechos SolicitudDerechos[]
+  preguntasSugeridas  PreguntaSugerida[]
 
   @@index([huellaOrigen])
   @@index([createdAt])
@@ -2129,4 +2139,197 @@ model IntentoSolicitudDerechosDescartado {
   creadoEn DateTime @default(now())
 
   @@map("intentos_solicitud_derechos_descartados")
+}
+// =============================================================================
+// Incremento 6 -- Investigacion (MVP-DEFINITIVO.md Seccion 6.5; PLAN-DE-
+// TRABAJO.md, bloque "Incremento 6 -- Investigacion"; auditoria
+// chainpulse/auditoria-diseno-y-plan-pr-incremento6-investigacion-2026-12-04.md)
+// =============================================================================
+// PR1 de Incremento 6 -- SOLO esquema + migracion. Mismo criterio ya usado
+// para ConsultaLog (Incremento 5) y RF24 PR-A: el archivo de migracion se
+// crea pero NO se ejecuta contra ninguna base (sin prisma migrate dev/
+// deploy, sin Neon) hasta autorizacion separada de Alex.
+//
+// Ningun modelo de este bloque entra en TENANT_SCOPED_MODELS ni en
+// prisma/rls.sql -- el actor Investigador es non-tenant, mismo tratamiento
+// que EvaluacionExpresV2/UsuarioPlataforma. La funcion SECURITY DEFINER
+// que gatilla el acceso de lectura cruzado-tenant para CONSTRUIR estas
+// tablas (nunca para que el Investigador las lea -- DatasetVersion/
+// DatasetContribution no tienen PII, chainpulse_app las lee con GRANT
+// normal) se agrega en el PR del job de construccion (no en este PR1),
+// porque es ahi donde se necesita leer HallazgoExpres.contextoSnapshot sin
+// GRANT sobre evaluaciones_expres_v2 ni hallazgos_expres_traza (R5-3).
+
+enum EstadoPreguntaSugerida {
+  RECIBIDA
+  AGRUPADA
+  CANDIDATA
+  EN_PRUEBA
+  APROBADA
+  RECHAZADA
+  ESPECIALIZADA
+}
+
+enum RazonPreguntaSugerida {
+  RIESGO
+  DEPENDENCIA
+  COORDINACION
+  DESEMPENO
+  SECTOR
+  OTRA
+}
+
+enum EstadoDatasetVersion {
+  BORRADOR
+  PUBLICADO
+  RETIRADO
+}
+
+enum OrigenDatasetContribution {
+  // El flujo publico/anonimo (EvaluacionExpresV2/HallazgoExpres) no tiene
+  // concepto de organizacion real -- cada evaluacion cuenta como "una
+  // organizacion" propia para el umbral de k-anonimato en este origen.
+  EVALUACION_ANONIMA
+  // El flujo de cuenta completa (Empresa/Cadena/Hallazgo operacional, bajo
+  // ConsentimientoCuenta finalidad=INVESTIGACION) SI tiene empresaId real
+  // -- orgAnonimaId es un hash irreversible de ese empresaId.
+  CUENTA_COMPLETA
+}
+
+// MVP-DEFINITIVO.md Seccion 6.5 / Seccion 13 (S13) -- pantalla posterior al
+// resultado: "hay algo importante sobre tu cadena que ChainPulse no
+// pregunto?". Regla dura (S13): una sugerencia NUNCA cambia el
+// cuestionario automaticamente; toda publicacion real de una pregunta
+// aceptada sigue el modulo unico de escritura ya existente
+// (publicarCuestionario.ts, numero+1, nunca edita PUBLICADA).
+//
+// Non-tenant, sin RLS -- mismo regimen que ConsentimientoExpres. El
+// vinculo a evaluacionExpresV2Id es exclusivamente OPERACIONAL (para que
+// el Curador metodologico vea contexto real al revisar la sugerencia) --
+// el camino de lectura del Investigador nunca pasa por este campo, solo
+// por contextoSnapshot, que replica el MISMO contrato ya fijado en
+// HallazgoExpres.contextoSnapshot (unicamente variables no identificables).
+model PreguntaSugerida {
+  id                   String              @id @default(cuid())
+  evaluacionExpresV2Id String?
+  evaluacionExpresV2   EvaluacionExpresV2? @relation(fields: [evaluacionExpresV2Id], references: [id], onDelete: SetNull)
+
+  texto         String
+  razon         RazonPreguntaSugerida
+  rolSugerido   String?
+  decisionAyuda String?
+  estado        EstadoPreguntaSugerida @default(RECIBIDA)
+
+  // Solo variables no identificables -- mismo conjunto permitido que
+  // HallazgoExpres.contextoSnapshot (dimension/sector/subsector/
+  // rangoTamano/rolParticipante/pais/ruleVersion). Null hasta que el job
+  // de construccion (PR del job) lo complete.
+  contextoSnapshot Json?
+
+  curadorId String?
+  curador   UsuarioPlataforma? @relation(fields: [curadorId], references: [id], onDelete: SetNull)
+
+  createdAt        DateTime  @default(now())
+  estadoCambiadoEn DateTime?
+
+  @@index([estado])
+  @@index([evaluacionExpresV2Id])
+  @@index([curadorId])
+  @@map("preguntas_sugeridas")
+}
+
+// RF-I6 / PLAN-DE-TRABAJO.md (Incremento 6, "DatasetVersion/
+// DatasetContribution sin FK directa a filas identificables") -- aggregate
+// root versionado (mismo patron que CuestionarioVersion: numero
+// incremental, estado, publicada-es-inmutable). Fail-closed: PUBLICADO
+// exige totalOrganizaciones >= umbralOrganizaciones -- reforzado tambien
+// a nivel de Postgres con un CHECK (ver migracion), no solo en dominio.
+model DatasetVersion {
+  id     String               @id @default(cuid())
+  numero Int                  @unique
+  estado EstadoDatasetVersion @default(BORRADOR)
+
+  // Guardado por version (no una constante global) para que un cambio de
+  // politica futuro sea auditable por version, nunca retroactivo sobre
+  // una version ya PUBLICADA.
+  umbralOrganizaciones Int @default(20)
+  totalOrganizaciones  Int @default(0)
+  totalContribuciones  Int @default(0)
+
+  // Diccionario de variables + manifiesto de transformaciones
+  // (MVP-DEFINITIVO.md Seccion 6.5, "espacio del investigador") --
+  // generado por el job de construccion, nunca editado a mano.
+  manifiesto Json?
+
+  construidoPorJobId String?
+
+  createdAt   DateTime  @default(now())
+  publicadoEn DateTime?
+  retiradoEn  DateTime?
+
+  contribuciones         DatasetContribution[]
+  bitacorasAcceso        BitacoraAccesoInvestigador[]
+
+  @@map("dataset_versiones")
+}
+
+// Unidad anonimizada que compone un DatasetVersion. Deliberadamente SIN
+// relacion de Prisma (sin FK) hacia HallazgoExpres, EvaluacionExpresV2,
+// Empresa ni ninguna otra fila identificable -- "sin FK directa a filas
+// identificables" (PLAN-DE-TRABAJO.md, Incremento 6). El job de
+// construccion COPIA estos campos una sola vez al crear la fila; no hay
+// join en tiempo de consulta del Investigador, solo lectura directa de
+// esta tabla ya anonimizada.
+model DatasetContribution {
+  id               String         @id @default(cuid())
+  datasetVersionId String
+  datasetVersion   DatasetVersion @relation(fields: [datasetVersionId], references: [id], onDelete: Cascade)
+
+  origen           OrigenDatasetContribution
+  dimension        String
+  sector           String?
+  subsector        String?
+  rangoTamano      String?
+  rolParticipante  String?
+  pais             String
+  preguntaCodigos  String[]
+  ruleVersion      String
+  estadoCategoria  String?
+
+  // Hash HMAC irreversible (secreto de servidor) -- del empresaId real en
+  // origen=CUENTA_COMPLETA, o de un identificador estable por evaluacion
+  // en origen=EVALUACION_ANONIMA (ese flujo no tiene organizacion real).
+  // Es lo UNICO que permite contar "organizaciones unicas" para el umbral
+  // de k-anonimato sin poder re-identificar cual organizacion es.
+  orgAnonimaId String
+
+  createdAt DateTime @default(now())
+
+  @@index([datasetVersionId])
+  @@index([orgAnonimaId])
+  @@map("dataset_contribuciones")
+}
+
+// MVP-DEFINITIVO.md Seccion 9 ("Auditoria de acceso a datos de
+// investigacion"). Append-only -- mismo criterio que ConsultaLog: solo
+// createdAt, nunca updatedAt, una fila de auditoria nunca se edita.
+// Non-tenant -- el Investigador no tiene empresaId.
+model BitacoraAccesoInvestigador {
+  id                  String            @id @default(cuid())
+  usuarioPlataformaId String
+  usuarioPlataforma   UsuarioPlataforma @relation(fields: [usuarioPlataformaId], references: [id], onDelete: Restrict)
+
+  datasetVersionId String?
+  datasetVersion   DatasetVersion? @relation(fields: [datasetVersionId], references: [id], onDelete: SetNull)
+
+  // Catalogo cerrado en dominio ("CONSULTA" | "EXPORTACION"), no un enum
+  // de Prisma todavia -- se cierra en el PR de endpoints si conviene.
+  accion        String
+  filtrosUsados Json?
+
+  createdAt DateTime @default(now())
+
+  @@index([usuarioPlataformaId])
+  @@index([datasetVersionId])
+  @@map("bitacora_acceso_investigador")
 }
