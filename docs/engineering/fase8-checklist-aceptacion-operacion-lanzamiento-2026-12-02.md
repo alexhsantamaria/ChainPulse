@@ -41,3 +41,19 @@ Cada ítem indica su estado real hoy (verificado por código/documentos cuando e
 4. Decisión de Alex sobre los residuos y copias aisladas reportados en `fase7-reporte-copias-aisladas-y-residuos-2026-12-02.md`.
 
 Nada de lo anterior requiere trabajo adicional de diseño o auditoría — todo lo que esta ronda podía producir sin credenciales, sin Vercel y sin fusionar ya está entregado.
+
+## 6. Actualización de cierre — 2026-12-03
+
+Los bloqueos técnicos y de publicación descritos arriba fueron resueltos después de esta auditoría histórica:
+
+- Las ramas de la ronda fueron publicadas, revisadas y fusionadas en `main`.
+- El repositorio autoritativo Mac y el clon nativo Windows quedaron sincronizados y limpios en `main@942bd311a393067360a3afff9edb40ab5ab156c9`.
+- Production quedó `Ready` y `Current` en Vercel para ese commit.
+- Se ejecutó una aceptación autenticada del panel, cadenas, incidentes y las páginas de los 10 KPIs, sin `404` ni errores visibles.
+- Se confirmó una importación mínima real de Cobertura con 1 fila válida, 0 errores y resultado de 10,0 días.
+- La credencial de R2 de Production fue rotada, la anterior retirada y el flujo CSV revalidado.
+- El warning SSL de `pg-boss` fue corregido, probado, fusionado y verificado en Production.
+
+Con ello, ChainPulse tiene **Go técnico para piloto controlado de fase 1**. No equivale todavía a Go para campaña pública masiva ni a validación comercial. El plan operativo, los criterios de parada, el piloto de 30 días y el go-to-market inicial están en `paquete-lanzamiento-fase1-2026-12-03.md`.
+
+Continúan como deuda no bloqueante para el piloto: accesibilidad explícita de formularios, las cinco migraciones mayores de dependencias y el ensayo deliberado de recuperación de acceso/MFA con una cuenta piloto.
