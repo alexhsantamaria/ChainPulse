@@ -12,7 +12,16 @@ export const COOKIE_SESION_PLATAFORMA = "chainpulse_plataforma_session";
 export const TTL_PREAUTH_PLATAFORMA_SEGUNDOS = 10 * 60;
 export const TTL_SESION_PLATAFORMA_SEGUNDOS = 8 * 60 * 60;
 
-export type RolPlataforma = "CURADOR_METODOLOGICO" | "ADMINISTRADOR_PLATAFORMA";
+// Incremento 6 (Investigacion, PR4) -- se agrega "INVESTIGADOR" al
+// tercer rol de UsuarioPlataforma (prisma/schema.prisma, enum
+// RolUsuarioPlataforma). Esta union se mantiene a mano (y no se deriva
+// de Prisma) a proposito -- ver el comentario de cabecera del archivo:
+// este modulo es edge-safe y nunca importa Prisma. login_lookup_plataforma()/
+// leer_estado_sesion_plataforma() (prisma/auth_functions.sql) devuelven
+// "rol" como texto plano, sin restriccion propia -- este archivo es el
+// unico lugar que necesitaba ampliarse para que INVESTIGADOR fluya por
+// el JWT de sesion de plataforma.
+export type RolPlataforma = "CURADOR_METODOLOGICO" | "ADMINISTRADOR_PLATAFORMA" | "INVESTIGADOR";
 
 export interface PreauthPlataforma {
   usuarioId: string;
@@ -35,7 +44,7 @@ function ahoraEnSegundos(ahora: number): number {
 }
 
 function esRolPlataforma(valor: unknown): valor is RolPlataforma {
-  return valor === "CURADOR_METODOLOGICO" || valor === "ADMINISTRADOR_PLATAFORMA";
+  return valor === "CURADOR_METODOLOGICO" || valor === "ADMINISTRADOR_PLATAFORMA" || valor === "INVESTIGADOR";
 }
 
 export async function crearTokenPreauthPlataforma(
