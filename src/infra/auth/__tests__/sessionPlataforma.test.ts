@@ -221,6 +221,75 @@ describe("requireAdministradorPlataformaRuta", () => {
   });
 });
 
+// Incremento 6 (Investigacion, PR4) -- mismo patron exacto que
+// requireAdministradorPlataformaRuta() de arriba, probado igual: un
+// === estricto contra "INVESTIGADOR", nunca un "!==" contra otro rol
+// (eso dejaria pasar un rol futuro por accidente).
+describe("requireInvestigadorRuta", () => {
+  it("CURADOR_METODOLOGICO -- 403, nunca obtiene acceso implicito de investigador", async () => {
+    const config = await import("@/auth.config.plataforma");
+    cookieTokenActual = await config.crearTokenSesionPlataforma({
+      usuarioId: "curador-1",
+      rol: "CURADOR_METODOLOGICO",
+      sessionVersion: 1,
+    });
+    const cliente = {
+      $queryRaw: vi.fn().mockResolvedValue([{ activo: true, rol: "CURADOR_METODOLOGICO", sessionVersion: 1 }]),
+    } as never;
+    const { requireInvestigadorRuta } = await import("../sessionPlataforma");
+
+    const resultado = await requireInvestigadorRuta(cliente);
+
+    expect("respuesta" in resultado).toBe(true);
+    if ("respuesta" in resultado) expect(resultado.respuesta.status).toBe(403);
+  });
+
+  it("ADMINISTRADOR_PLATAFORMA -- 403, nunca obtiene acceso implicito de investigador", async () => {
+    const config = await import("@/auth.config.plataforma");
+    cookieTokenActual = await config.crearTokenSesionPlataforma({
+      usuarioId: "admin-1",
+      rol: "ADMINISTRADOR_PLATAFORMA",
+      sessionVersion: 1,
+    });
+    const cliente = {
+      $queryRaw: vi.fn().mockResolvedValue([{ activo: true, rol: "ADMINISTRADOR_PLATAFORMA", sessionVersion: 1 }]),
+    } as never;
+    const { requireInvestigadorRuta } = await import("../sessionPlataforma");
+
+    const resultado = await requireInvestigadorRuta(cliente);
+
+    expect("respuesta" in resultado).toBe(true);
+    if ("respuesta" in resultado) expect(resultado.respuesta.status).toBe(403);
+  });
+
+  it("INVESTIGADOR con sesion vigente -- devuelve la sesion", async () => {
+    const config = await import("@/auth.config.plataforma");
+    cookieTokenActual = await config.crearTokenSesionPlataforma({
+      usuarioId: "investigador-1",
+      rol: "INVESTIGADOR",
+      sessionVersion: 1,
+    });
+    const cliente = {
+      $queryRaw: vi.fn().mockResolvedValue([{ activo: true, rol: "INVESTIGADOR", sessionVersion: 1 }]),
+    } as never;
+    const { requireInvestigadorRuta } = await import("../sessionPlataforma");
+
+    const resultado = await requireInvestigadorRuta(cliente);
+
+    expect("sesion" in resultado && resultado.sesion.rol).toBe("INVESTIGADOR");
+  });
+
+  it("sin sesion vigente -- 401, no 403 (no llega a evaluar el rol)", async () => {
+    const cliente = { $queryRaw: vi.fn() } as never;
+    const { requireInvestigadorRuta } = await import("../sessionPlataforma");
+
+    const resultado = await requireInvestigadorRuta(cliente);
+
+    expect("respuesta" in resultado).toBe(true);
+    if ("respuesta" in resultado) expect(resultado.respuesta.status).toBe(401);
+  });
+});
+
 describe("requireSesionPlataformaOrRedirect", () => {
   it("sin cookie -- redirige a /plataforma/login antes de tocar Postgres", async () => {
     const { requireSesionPlataformaOrRedirect } = await import("../sessionPlataforma");

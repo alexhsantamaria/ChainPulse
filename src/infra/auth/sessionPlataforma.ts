@@ -192,6 +192,24 @@ export async function requireAdministradorPlataformaRuta(
   return resultado;
 }
 
+/** Exige una sesion de plataforma vigente Y rol INVESTIGADOR (Incremento
+ * 6, PR4) -- mismo patron exacto que requireAdministradorPlataformaRuta()
+ * de arriba. Administradores y curadores NUNCA obtienen acceso implicito
+ * de investigador por esta via: el chequeo es un === estricto contra
+ * "INVESTIGADOR", nunca "rol !== CURADOR_METODOLOGICO". Usar en toda ruta
+ * de /api/investigacion (PR5) antes de cualquier lectura de
+ * DatasetVersion/DatasetContribution. */
+export async function requireInvestigadorRuta(
+  cliente: ClienteSql = prisma,
+): Promise<ResultadoSesionPlataforma> {
+  const resultado = await requireSesionPlataformaRuta(cliente);
+  if ("respuesta" in resultado) return resultado;
+  if (resultado.sesion.rol !== "INVESTIGADOR") {
+    return { respuesta: NO_AUTORIZADO_PLATAFORMA_RESPUESTA() };
+  }
+  return resultado;
+}
+
 // Equivalentes para Server Components (paginas RF20 de PR 8) -- mismo
 // patron que requireSessionOrRedirect()/requireAdminOrRedirect() en
 // src/infra/auth/session.ts (el actor tenant): un Server Component no
