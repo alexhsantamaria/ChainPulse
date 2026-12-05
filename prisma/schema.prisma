@@ -736,6 +736,8 @@ model UsuarioPlataforma {
   bitacorasVersion        BitacoraVersionCuestionario[]
   preguntasSugeridasCuradas    PreguntaSugerida[]
   bitacorasAccesoInvestigador  BitacoraAccesoInvestigador[]
+  seguimientosPreguntaSugerida       SeguimientoPreguntaSugerida[]
+  solicitudesExportacionInvestigador SolicitudExportacionInvestigador[]
 
   @@map("usuarios_plataforma")
 }
@@ -2196,6 +2198,44 @@ enum OrigenDatasetContribution {
   CUENTA_COMPLETA
 }
 
+// Incremento 6 (Investigacion), PR5b. Mismo catalogo que
+// FORMATOS_EXPORTACION_SOPORTADOS (src/domain/investigacion/
+// solicitudExportacion.ts, PR5) -- enum de Prisma nuevo porque ese
+// contrato es Zod puro (sin Prisma), y esta es la primera vez que el
+// formato se persiste.
+enum FormatoExportacionInvestigador {
+  CSV
+  JSON
+}
+
+// Estados recomendados y fijados por Alex para PR5b (instruccion
+// textual). PENDIENTE: recien creada, todavia no tomada por ningun job.
+// PROCESANDO: un job (futuro) la esta generando. COMPLETADA/FALLIDA:
+// terminales normales. EXPIRADA: paso su ventana de retencion
+// (expiraEn) sin descargarse / el archivo ya no esta disponible.
+// CANCELADA: el investigador la cancelo, o el dataset se retiro
+// (ver MotivoCancelacionExportacion).
+enum EstadoSolicitudExportacionInvestigador {
+  PENDIENTE
+  PROCESANDO
+  COMPLETADA
+  FALLIDA
+  EXPIRADA
+  CANCELADA
+}
+
+// Catalogo cerrado de motivo de cancelacion -- separa "el propio
+// Investigador la cancelo" de "el sistema la invalido porque el dataset
+// se retiro" (regla dura pedida por Alex en PR5b: "eliminacion/retiro
+// del dataset invalida solicitudes pendientes"). Ninguno de los dos
+// casos necesita un actor humano distinto del dueño de la fila
+// (usuarioPlataformaId): DATASET_RETIRADO es una transicion automatica
+// de un job futuro, nunca la accion de otro usuario.
+enum MotivoCancelacionExportacion {
+  SOLICITADA_POR_INVESTIGADOR
+  DATASET_RETIRADO
+}
+
 // MVP-DEFINITIVO.md Seccion 6.5 / Seccion 13 (S13) -- pantalla posterior al
 // resultado: "hay algo importante sobre tu cadena que ChainPulse no
 // pregunto?". Regla dura (S13): una sugerencia NUNCA cambia el
@@ -2231,6 +2271,8 @@ model PreguntaSugerida {
 
   createdAt        DateTime  @default(now())
   estadoCambiadoEn DateTime?
+
+  seguimientos SeguimientoPreguntaSugerida[]
 
   @@index([estado])
   @@index([evaluacionExpresV2Id])
@@ -2269,6 +2311,7 @@ model DatasetVersion {
 
   contribuciones         DatasetContribution[]
   bitacorasAcceso        BitacoraAccesoInvestigador[]
+  solicitudesExportacion SolicitudExportacionInvestigador[]
 
   @@map("dataset_versiones")
 }
@@ -2332,4 +2375,208 @@ model BitacoraAccesoInvestigador {
   @@index([usuarioPlataformaId])
   @@index([datasetVersionId])
   @@map("bitacora_acceso_investigador")
+}
+
+// Incremento 6 (Investigacion), PR5b -- "seguimiento/accion de
+// investigacion" (instruccion textual de Alex). Auditoria previa a este
+// PR (MVP-DEFINITIVO.md Seccion 47; PLAN-DE-TRABAJO.md, bloque "M16
+// Accion + Seguimiento", tabla de la Seccion 6; "Incremento 6 --
+// Investigacion" en el mismo documento;
+// chainpulse/auditoria-diseno-y-plan-pr-incremento6-investigacion-2026-12-04.md):
+//
+// - "Seguimiento de acciones" aparece en la lista general de features V2
+//   (MVP-DEFINITIVO.md Seccion 47), pero ese item NUNCA se definio como
+//   modelo para Investigacion -- el UNICO "Seguimiento" con schema ya
+//   dibujado en el repo (PLAN-DE-TRABAJO.md, bloque "M16 Accion +
+//   Seguimiento") es un feature de NEGOCIO completamente distinto:
+//   tenant-scoped (Accion.empresaId), FK a HallazgoCadena, para que una
+//   EMPRESA de un tenant haga seguimiento de sus propias acciones
+//   correctivas. Ese modelo NO esta construido (cero migraciones lo
+//   referencian, grep exhaustivo) y esta fuera de alcance de Incremento
+//   6 -- no se reutiliza, y deliberadamente NO se le da aqui el nombre
+//   corto "Seguimiento" para no colisionar con el nombre que
+//   PLAN-DE-TRABAJO.md ya reservo para esa tabla futura y no confundir
+//   los dos features en una futura migracion.
+// - Lo que SI pide el plan de Incremento 6
+//   (auditoria-diseno-y-plan-pr-incremento6-investigacion-2026-12-04.md,
+//   Seccion 3, "Endpoints": "... POST /api/follow-ups ...") es un
+//   registro append-only de la accion/nota que un INVESTIGADOR
+//   (UsuarioPlataforma, rol INVESTIGADOR) deja al revisar una
+//   PreguntaSugerida -- el unico activo de Incremento 6 con un ciclo de
+//   vida de 6 estados que un humano recorre a mano (MVP-DEFINITIVO.md
+//   Seccion 13/S13: "pantalla del investigador: filtros, comparaciones,
+//   codificacion cualitativa"). Hoy PreguntaSugerida.estado/
+//   estadoCambiadoEn solo guarda el ULTIMO estado -- no hay ningun
+//   rastro de quien cambio que, cuando, ni por que (nota cualitativa).
+//   Este modelo llena ese hueco.
+//
+// Actor (confirmado por Alex para este PR): SOLO el rol INVESTIGADOR
+// crea seguimientos. CURADOR_METODOLOGICO NO esta autorizado todavia --
+// no hay decision explicita ni pruebas de autorizacion para ese rol en
+// este flujo; su eventual intervencion queda como decision futura, sin
+// asumirla aqui. (Sin codigo de autorizacion en este PR -- esto es
+// documentacion de alcance para el PR del endpoint.)
+//
+// Append-only -- mismo criterio que BitacoraAccesoInvestigador/
+// ConsultaLog: solo createdAt, nunca updatedAt, nunca GRANT UPDATE/DELETE
+// (ver migracion). Nombre elegido deliberadamente especifico (no el
+// generico "Seguimiento", ver arriba) -- interpretacion confirmada por
+// Alex.
+model SeguimientoPreguntaSugerida {
+  id String @id @default(cuid())
+
+  preguntaSugeridaId String
+  // Restrict (no Cascade/SetNull): preguntas_sugeridas documenta "sin
+  // DELETE: una sugerencia rechazada se queda, nunca se borra" -- este
+  // FK refuerza esa invariante tambien a nivel de Postgres, impidiendo
+  // borrar una PreguntaSugerida que ya tiene seguimiento registrado.
+  preguntaSugerida PreguntaSugerida @relation(fields: [preguntaSugeridaId], references: [id], onDelete: Restrict)
+
+  investigadorId String
+  investigador   UsuarioPlataforma @relation(fields: [investigadorId], references: [id], onDelete: Restrict)
+
+  // Transicion de estado que esta nota documenta, si hubo una -- ambos
+  // null para una nota que no cambia el estado (p.ej. codificacion
+  // cualitativa intermedia). Es un snapshot de la transicion tal como
+  // ocurrio, no se infiere de PreguntaSugerida.estado al leer -- el
+  // historial no debe cambiar si el estado actual cambia despues.
+  estadoAnterior EstadoPreguntaSugerida?
+  estadoNuevo    EstadoPreguntaSugerida?
+
+  nota String
+
+  createdAt DateTime @default(now())
+
+  @@index([preguntaSugeridaId])
+  @@index([investigadorId])
+  @@map("seguimientos_pregunta_sugerida")
+}
+
+// Incremento 6 (Investigacion), PR5b -- modelo PERSISTENTE e IDEMPOTENTE
+// para una solicitud de exportacion: el hueco que PR5
+// (codex/incremento6-05-endpoints-api) dejo explicitamente documentado y
+// sin resolver (src/domain/investigacion/solicitudExportacion.ts,
+// cabecera): "no existe todavia un modelo Prisma para representar [el
+// estado] de forma persistente/idempotente ... crear esa tabla es una
+// migracion nueva, fuera del alcance autorizado de PR5". Este es
+// exactamente ese modelo, autorizado ahora en PR5b -- SOLO el schema,
+// sin job real, sin URL firmada, sin tocar R2 (instruccion textual de
+// Alex para este PR).
+//
+// Decisiones de diseno:
+// - SIN FK a tenant/evaluaciones/hallazgos identificables -- solo
+//   DatasetVersion (ya anonimizado) y UsuarioPlataforma (actor
+//   non-tenant ya existente), mismo patron que BitacoraAccesoInvestigador.
+// - datasetVersionId NOT NULL + onDelete: Restrict (a diferencia de
+//   BitacoraAccesoInvestigador.datasetVersionId, que es nullable/SetNull
+//   porque esa bitacora tambien registra intentos contra datasets
+//   inexistentes): una solicitud de exportacion solo se crea para un
+//   DatasetVersion real y elegible (autorizarAccesoDatasetInvestigador,
+//   PR4/PR5), nunca contra uno que no existe -- aqui el FK puede ser
+//   obligatorio. DatasetVersion nunca se borra fisicamente (solo
+//   retiradoEn, soft-state) -- Restrict es defensivo, no deberia
+//   dispararse en operacion normal.
+// - claveIdempotencia + el @@unique compuesto con usuarioPlataformaId
+//   garantiza que RE-enviar la misma solicitud (mismo investigador,
+//   misma clave) nunca crea una segunda fila -- colapsa en la fila
+//   existente a nivel de base de datos (P2002 en un create() futuro, que
+//   la ruta debe atrapar y resolver con un findUnique en vez de
+//   duplicar). La derivacion exacta de la clave (header del cliente vs.
+//   hash de servidor sobre datasetVersionId+formato+proposito) queda
+//   para el PR del endpoint -- aqui solo se garantiza la columna y su
+//   restriccion.
+// - Restriccion ADICIONAL de "una sola solicitud ACTIVA
+//   (PENDIENTE/PROCESANDO) por dataset+investigador" -- dos claves de
+//   idempotencia DISTINTAS no deberian poder crear dos solicitudes vivas
+//   en paralelo para el mismo dataset. No representable en schema.prisma
+//   (indice UNICO PARCIAL, "WHERE estado IN (...)"), mismo caso ya
+//   documentado para uq_cuestionario_version_publicada/
+//   uq_ciclo_abierto_unico: se declara a mano en la migracion SQL de
+//   este PR -- no la borres en un futuro `prisma migrate dev` por
+//   "drift", es intencional.
+// - objetoStorageKey: mismo nombre de campo que
+//   ImportacionCsv.objetoStorageKey (consistencia de convencion) --
+//   SIEMPRE la clave PRIVADA del objeto en R2, NUNCA una URL (firmada o
+//   no) persistida en ningun lado. Null hasta que el job (futuro)
+//   termine de generar y subir el archivo.
+// - errorSanitizado: mismo criterio que el resto del proyecto ("detalle
+//   tecnico solo sanitizado") -- nunca un stack trace ni el mensaje
+//   crudo de una excepcion.
+// - expiraEn: retencion explicita del archivo/metadata -- se completa
+//   recien cuando el job (futuro) termina (finalizadoEn + ventana de
+//   retencion). La ventana de retencion todavia NO esta decidida por
+//   producto en ningun documento existente -- se deja nullable, sin un
+//   default hardcodeado en este PR, en vez de inventar un numero de
+//   dias; queda como decision pendiente a confirmar con Alex antes del
+//   PR del job.
+// - Workflow table (no append-only puro, a diferencia de
+//   BitacoraAccesoInvestigador): el estado SI se actualiza en el tiempo
+//   (PENDIENTE -> PROCESANDO -> COMPLETADA/FALLIDA, o -> CANCELADA en
+//   cualquier punto) -- GRANT SELECT, INSERT, UPDATE (ver migracion),
+//   igual que preguntas_sugeridas/dataset_versiones, nunca DELETE.
+// - Actores (documentado aqui, sin codigo de autorizacion en este PR):
+//   Crear -- el propio INVESTIGADOR autenticado, solo sobre un
+//   DatasetVersion PUBLICADO (misma funcion de autorizacion de PR4/PR5).
+//   Consultar -- el INVESTIGADOR dueño (usuarioPlataformaId = sesion);
+//   acceso de soporte para ADMINISTRADOR_PLATAFORMA queda sin decidir.
+//   Cancelar -- el INVESTIGADOR dueño mientras este PENDIENTE/
+//   PROCESANDO; el job de retiro de dataset (futuro) cancela
+//   automaticamente (motivo=DATASET_RETIRADO) sin intervencion humana.
+//   Descargar -- solo cuando COMPLETADA y no expirada. Contrato de
+//   descarga aprobado por Alex: una URL GET firmada, privada y de vida
+//   corta, con duracion MAXIMA de 5 minutos -- nunca descrita como "de
+//   un solo uso" (una URL presignada de R2 no es de un solo uso por
+//   naturaleza; lo que la acota es la ventana de 5 minutos). Generacion
+//   real en un PR futuro, fuera de alcance aqui.
+// - Integridad del workflow reforzada en Postgres, no solo en dominio
+//   (mismo criterio que chk_dataset_version_umbral_minimo, PR1) -- 5
+//   CHECK en la migracion de este PR (no representables en este DSL de
+//   Prisma):
+//     1. estado=CANCELADA exige canceladoEn Y motivoCancelacion.
+//     2. estado<>CANCELADA exige motivoCancelacion NULL.
+//     3. estado=COMPLETADA exige finalizadoEn, expiraEn Y objetoStorageKey.
+//     4. estado=FALLIDA exige finalizadoEn Y errorSanitizado.
+//     5. estado=PROCESANDO exige iniciadoEn.
+//   Deliberadamente NO se exige todavia ningun valor concreto de
+//   retencion (ver expiraEn arriba) -- estos CHECK solo impiden
+//   contradicciones internas del renglon, nunca fijan una duracion.
+model SolicitudExportacionInvestigador {
+  id String @id @default(cuid())
+
+  datasetVersionId String
+  datasetVersion   DatasetVersion @relation(fields: [datasetVersionId], references: [id], onDelete: Restrict)
+
+  usuarioPlataformaId String
+  usuarioPlataforma   UsuarioPlataforma @relation(fields: [usuarioPlataformaId], references: [id], onDelete: Restrict)
+
+  formato FormatoExportacionInvestigador
+
+  // Declaracion breve del investigador sobre el uso previsto -- mismo
+  // contrato que solicitudExportacionSchema.proposito (PR5), persistido
+  // aqui (a diferencia de BitacoraAccesoInvestigador.filtrosUsados, que
+  // deliberadamente NO guarda el proposito -- ver PR5, correccion del
+  // contrato de exportacion).
+  proposito String
+
+  estado EstadoSolicitudExportacionInvestigador @default(PENDIENTE)
+
+  claveIdempotencia String
+
+  iniciadoEn   DateTime?
+  finalizadoEn DateTime?
+  expiraEn     DateTime?
+
+  objetoStorageKey String?
+  errorSanitizado  String?
+
+  canceladoEn       DateTime?
+  motivoCancelacion MotivoCancelacionExportacion?
+
+  createdAt DateTime @default(now())
+
+  @@unique([usuarioPlataformaId, claveIdempotencia])
+  @@index([datasetVersionId])
+  @@index([usuarioPlataformaId])
+  @@index([estado])
+  @@map("solicitudes_exportacion_investigador")
 }
