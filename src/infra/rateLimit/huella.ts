@@ -12,6 +12,9 @@ import { createHmac } from "node:crypto";
 export const LIMITE_INICIO_EVALUACION = 5;
 export const LIMITE_DESBLOQUEO_DETALLE = 10;
 
+// Incremento 6 (Investigacion/S13), PR5 -- limite de POST /api/question-suggestions (publico, sin sesion, huella de IP cruda igual que los dos de arriba). 5/hora: una sugerencia es un formulario corto que un visitante llena como mucho una vez por cada resultado de evaluacion que completa; no hay flujo legitimo que necesite mas de un puñado por hora desde la misma huella.
+export const LIMITE_SUGERENCIA_PREGUNTA = 5;
+
 /**
  * Hash salteado de la huella de origen (IP + fingerprint del visitante) —
  * nunca se guarda ni se procesa la IP en claro (PLAN-DE-TRABAJO.md Seccion

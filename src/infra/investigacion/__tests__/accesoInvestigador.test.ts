@@ -1,4 +1,4 @@
-// Pruebas -- autorizarAccesoDatasetInvestigador() (Incremento 6, PR4).
+// Pruebas -- autorizarAccesoDatasetInvestigador() (Incremento 6, PR4/PR5).
 // Mismo patron que construccionDataset.test.ts: un `tx` de Prisma FALSO
 // (vi.fn()), sin depender de una conexion real a Postgres.
 import { describe, expect, it, vi, beforeEach } from "vitest";
@@ -6,14 +6,36 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 const logErrorMock = vi.fn();
 vi.mock("../../log", () => ({ logError: (...args: unknown[]) => logErrorMock(...args) }));
 
-import { autorizarAccesoDatasetInvestigador, ACCION_CONSULTAR_DATASET } from "../accesoInvestigador";
+import {
+  autorizarAccesoDatasetInvestigador,
+  ACCION_CONSULTAR_DATASET,
+  ACCION_SOLICITAR_EXPORTACION,
+} from "../accesoInvestigador";
 
 function crearTx(opciones: {
-  datasetVersion: { id: string; numero: number; estado: string; manifiesto: unknown } | null;
+  datasetVersion:
+    | {
+        id: string;
+        numero: number;
+        estado: string;
+        totalOrganizaciones?: number;
+        totalContribuciones?: number;
+        publicadoEn?: Date | null;
+      }
+    | null;
   fallaAuditoria?: boolean;
 }) {
+  const fila =
+    opciones.datasetVersion === null
+      ? null
+      : {
+          totalOrganizaciones: 25,
+          totalContribuciones: 140,
+          publicadoEn: new Date("2026-12-01T00:00:00.000Z"),
+          ...opciones.datasetVersion,
+        };
   return {
-    datasetVersion: { findUnique: vi.fn().mockResolvedValue(opciones.datasetVersion) },
+    datasetVersion: { findUnique: vi.fn().mockResolvedValue(fila) },
     bitacoraAccesoInvestigador: {
       create: opciones.fallaAuditoria
         ? vi.fn().mockRejectedValue(new Error("conexion caida al registrar"))
@@ -28,96 +50,142 @@ beforeEach(() => {
 
 describe("autorizarAccesoDatasetInvestigador", () => {
   it("investigador autenticado accede a un dataset PUBLICADO -- autorizado, registra exito", async () => {
-    const tx = crearTx({ datasetVersion: { id: "v1", numero: 3, estado: "PUBLICADO", manifiesto: { ok: true } } });
+    const tx = crearTx({ datasetVersion: { id: "v1", numero: 3, estado: "PUBLICADO" } });
 
-    const resultado = await autorizarAccesoDatasetInvestigador(tx, "usuario-investigador-1", "v1");
+    const resultado = await autorizarAccesoDatasetInvestigador(tx, "usuario-investigador-1", 3);
 
-    expect(resultado).toEqual({ autorizado: true, datasetVersion: { id: "v1", numero: 3, manifiesto: { ok: true } } });
+    expect(resultado).toEqual({
+      autorizado: true,
+      datasetVersion: {
+        id: "v1",
+        numero: 3,
+        totalOrganizaciones: 25,
+        totalContribuciones: 140,
+        publicadoEn: new Date("2026-12-01T00:00:00.000Z"),
+      },
+    });
+    expect(tx.datasetVersion.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { numero: 3 } }),
+    );
     expect(tx.bitacoraAccesoInvestigador.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         usuarioPlataformaId: "usuario-investigador-1",
         datasetVersionId: "v1",
         accion: ACCION_CONSULTAR_DATASET,
-        filtrosUsados: expect.objectContaining({ exito: true, motivo: "AUTORIZADO" }),
+        filtrosUsados: expect.objectContaining({ exito: true, motivo: "AUTORIZADO", numeroSolicitado: 3 }),
       }),
     });
+  });
+
+  it("ACCION_SOLICITAR_EXPORTACION sobre un dataset PUBLICADO -- NUNCA autoriza, responde 501/EXPORTACION_NO_DISPONIBLE (correccion de Alex, PR5)", async () => {
+    const tx = crearTx({ datasetVersion: { id: "v1", numero: 3, estado: "PUBLICADO" } });
+
+    const resultado = await autorizarAccesoDatasetInvestigador(tx, "usuario-1", 3, ACCION_SOLICITAR_EXPORTACION);
+
+    expect(resultado).toEqual({ autorizado: false, codigoHttp: 501, motivo: "EXPORTACION_NO_DISPONIBLE" });
+    expect(tx.bitacoraAccesoInvestigador.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        accion: ACCION_SOLICITAR_EXPORTACION,
+        filtrosUsados: expect.objectContaining({ exito: false, motivo: "NO_DISPONIBLE" }),
+      }),
+    });
+  });
+
+  it("ACCION_SOLICITAR_EXPORTACION sobre un dataset NO publicado -- sigue siendo el 404 generico, no 501 (el dataset en si no es elegible)", async () => {
+    const tx = crearTx({ datasetVersion: { id: "v1", numero: 3, estado: "BORRADOR" } });
+
+    const resultado = await autorizarAccesoDatasetInvestigador(tx, "usuario-1", 3, ACCION_SOLICITAR_EXPORTACION);
+
+    expect(resultado).toEqual({ autorizado: false, codigoHttp: 404, motivo: "DATASET_NO_DISPONIBLE" });
+  });
+
+  it("ACCION_CONSULTAR_DATASET (default) sobre un dataset PUBLICADO sigue autorizando -- la correccion de exportacion no afecta la lectura simple", async () => {
+    const tx = crearTx({ datasetVersion: { id: "v1", numero: 3, estado: "PUBLICADO" } });
+
+    const resultado = await autorizarAccesoDatasetInvestigador(tx, "usuario-1", 3);
+
+    expect(resultado.autorizado).toBe(true);
+  });
+
+  it("fallo de bitacora durante una solicitud de exportacion sigue siendo 503, antes que el 501", async () => {
+    const tx = crearTx({ datasetVersion: { id: "v1", numero: 3, estado: "PUBLICADO" }, fallaAuditoria: true });
+
+    const resultado = await autorizarAccesoDatasetInvestigador(tx, "usuario-1", 3, ACCION_SOLICITAR_EXPORTACION);
+
+    expect(resultado).toEqual({ autorizado: false, codigoHttp: 503, motivo: "FALLO_REGISTRO_AUDITORIA" });
   });
 
   it("dataset inexistente -- 404 generico, sin filtrar si existe o no", async () => {
     const tx = crearTx({ datasetVersion: null });
 
-    const resultado = await autorizarAccesoDatasetInvestigador(tx, "usuario-1", "no-existe");
+    const resultado = await autorizarAccesoDatasetInvestigador(tx, "usuario-1", 999);
 
     expect(resultado).toEqual({ autorizado: false, codigoHttp: 404, motivo: "DATASET_NO_DISPONIBLE" });
   });
 
   it.each(["BORRADOR", "RETIRADO"])("dataset en estado %s -- acceso denegado, MISMO codigo/motivo que 'no existe'", async (estado) => {
-    const tx = crearTx({ datasetVersion: { id: "v1", numero: 1, estado, manifiesto: null } });
+    const tx = crearTx({ datasetVersion: { id: "v1", numero: 1, estado } });
 
-    const resultado = await autorizarAccesoDatasetInvestigador(tx, "usuario-1", "v1");
+    const resultado = await autorizarAccesoDatasetInvestigador(tx, "usuario-1", 1);
 
     expect(resultado).toEqual({ autorizado: false, codigoHttp: 404, motivo: "DATASET_NO_DISPONIBLE" });
   });
 
   it("'fallido' (BORRADOR + ultimoError en el manifiesto, PR3) -- tambien denegado, mismo codigo", async () => {
-    const tx = crearTx({
-      datasetVersion: { id: "v1", numero: 1, estado: "BORRADOR", manifiesto: { ultimoError: { mensaje: "x" } } },
-    });
+    const tx = crearTx({ datasetVersion: { id: "v1", numero: 1, estado: "BORRADOR" } });
 
-    const resultado = await autorizarAccesoDatasetInvestigador(tx, "usuario-1", "v1");
+    const resultado = await autorizarAccesoDatasetInvestigador(tx, "usuario-1", 1);
 
     expect(resultado).toEqual({ autorizado: false, codigoHttp: 404, motivo: "DATASET_NO_DISPONIBLE" });
   });
 
-  it("intento de acceder a un recurso fuera del contrato (id arbitrario, de otra entidad o invalido) falla cerrado -- mismo 404", async () => {
+  it("intento de acceder a un recurso fuera del contrato (numero que nunca existio) falla cerrado -- mismo 404", async () => {
     const tx = crearTx({ datasetVersion: null });
 
-    const resultado = await autorizarAccesoDatasetInvestigador(tx, "usuario-1", "recurso-fuera-de-contrato");
+    const resultado = await autorizarAccesoDatasetInvestigador(tx, "usuario-1", 123456);
 
     expect(resultado).toEqual({ autorizado: false, codigoHttp: 404, motivo: "DATASET_NO_DISPONIBLE" });
   });
 
   it("intento AUTORIZADO y RECHAZADO ambos generan una entrada append-only -- solo create(), nunca update/delete", async () => {
-    const txAutorizado = crearTx({ datasetVersion: { id: "v1", numero: 1, estado: "PUBLICADO", manifiesto: null } });
+    const txAutorizado = crearTx({ datasetVersion: { id: "v1", numero: 1, estado: "PUBLICADO" } });
     const txRechazado = crearTx({ datasetVersion: null });
 
-    await autorizarAccesoDatasetInvestigador(txAutorizado, "usuario-1", "v1");
-    await autorizarAccesoDatasetInvestigador(txRechazado, "usuario-1", "no-existe");
+    await autorizarAccesoDatasetInvestigador(txAutorizado, "usuario-1", 1);
+    await autorizarAccesoDatasetInvestigador(txRechazado, "usuario-1", 999);
 
     expect(txAutorizado.bitacoraAccesoInvestigador.create).toHaveBeenCalledTimes(1);
     expect(txRechazado.bitacoraAccesoInvestigador.create).toHaveBeenCalledTimes(1);
-    // Ninguno de los dos tx expone update/delete en absoluto -- el codigo
-    // de produccion no podria llamarlos aunque quisiera.
     expect((txAutorizado.bitacoraAccesoInvestigador as Record<string, unknown>).update).toBeUndefined();
     expect((txRechazado.bitacoraAccesoInvestigador as Record<string, unknown>).update).toBeUndefined();
   });
 
   it("dos accesos AL MISMO dataset generan DOS eventos distintos -- nunca se actualiza/fusiona uno existente", async () => {
-    const tx = crearTx({ datasetVersion: { id: "v1", numero: 1, estado: "PUBLICADO", manifiesto: null } });
+    const tx = crearTx({ datasetVersion: { id: "v1", numero: 1, estado: "PUBLICADO" } });
 
-    await autorizarAccesoDatasetInvestigador(tx, "usuario-1", "v1");
-    await autorizarAccesoDatasetInvestigador(tx, "usuario-1", "v1");
+    await autorizarAccesoDatasetInvestigador(tx, "usuario-1", 1);
+    await autorizarAccesoDatasetInvestigador(tx, "usuario-1", 1);
 
     expect(tx.bitacoraAccesoInvestigador.create).toHaveBeenCalledTimes(2);
   });
 
   it("un fallo al registrar la bitacora CIERRA el acceso -- nunca se concede sin poder confirmar el registro", async () => {
     const tx = crearTx({
-      datasetVersion: { id: "v1", numero: 1, estado: "PUBLICADO", manifiesto: null },
+      datasetVersion: { id: "v1", numero: 1, estado: "PUBLICADO" },
       fallaAuditoria: true,
     });
 
-    const resultado = await autorizarAccesoDatasetInvestigador(tx, "usuario-1", "v1");
+    const resultado = await autorizarAccesoDatasetInvestigador(tx, "usuario-1", 1);
 
     expect(resultado).toEqual({ autorizado: false, codigoHttp: 503, motivo: "FALLO_REGISTRO_AUDITORIA" });
     expect(logErrorMock).toHaveBeenCalled();
   });
 
   it("ningun resultado (autorizado o denegado) contiene PII ni identificadores prohibidos", async () => {
-    const tx = crearTx({ datasetVersion: { id: "v1", numero: 1, estado: "PUBLICADO", manifiesto: { foo: "bar" } } });
-    const resultadoOk = await autorizarAccesoDatasetInvestigador(tx, "usuario-correo@ejemplo.com", "v1");
+    const tx = crearTx({ datasetVersion: { id: "v1", numero: 1, estado: "PUBLICADO" } });
+    const resultadoOk = await autorizarAccesoDatasetInvestigador(tx, "usuario-correo@ejemplo.com", 1);
     const txRechazo = crearTx({ datasetVersion: null });
-    const resultadoRechazo = await autorizarAccesoDatasetInvestigador(txRechazo, "usuario-correo@ejemplo.com", "no-existe");
+    const resultadoRechazo = await autorizarAccesoDatasetInvestigador(txRechazo, "usuario-correo@ejemplo.com", 999);
 
     const json = JSON.stringify([resultadoOk, resultadoRechazo]);
     expect(json).not.toContain("usuario-correo@ejemplo.com");
@@ -125,19 +193,18 @@ describe("autorizarAccesoDatasetInvestigador", () => {
   });
 
   it("la bitacora NUNCA registra el manifiesto ni ningun dato del dataset -- solo metadatos de la decision", async () => {
-    const tx = crearTx({
-      datasetVersion: { id: "v1", numero: 1, estado: "PUBLICADO", manifiesto: { secreto: "dato-del-dataset-nunca-debe-salir" } },
-    });
+    const tx = crearTx({ datasetVersion: { id: "v1", numero: 1, estado: "PUBLICADO" } });
 
-    await autorizarAccesoDatasetInvestigador(tx, "usuario-1", "v1");
+    await autorizarAccesoDatasetInvestigador(tx, "usuario-1", 1);
 
     const llamada = tx.bitacoraAccesoInvestigador.create.mock.calls[0]![0] as { data: { filtrosUsados: unknown } };
-    expect(JSON.stringify(llamada.data.filtrosUsados)).not.toContain("dato-del-dataset-nunca-debe-salir");
+    const claves = Object.keys(llamada.data.filtrosUsados as object);
+    expect(claves.sort()).toEqual(["exito", "motivo", "numeroSolicitado"]);
   });
 
   it("nunca accede a hallazgos_expres_traza ni a evaluaciones_expres_v2", async () => {
     const tx: Record<string, unknown> = crearTx({
-      datasetVersion: { id: "v1", numero: 1, estado: "PUBLICADO", manifiesto: null },
+      datasetVersion: { id: "v1", numero: 1, estado: "PUBLICADO" },
     });
     Object.defineProperty(tx, "hallazgoExpresTraza", {
       get() {
@@ -150,17 +217,17 @@ describe("autorizarAccesoDatasetInvestigador", () => {
       },
     });
 
-    const resultado = await autorizarAccesoDatasetInvestigador(tx, "usuario-1", "v1");
+    const resultado = await autorizarAccesoDatasetInvestigador(tx, "usuario-1", 1);
     expect(resultado.autorizado).toBe(true);
   });
 
-  it("un findUnique que lanza (p.ej. id con formato invalido) se trata igual que 'no encontrado' -- nunca propaga la excepcion", async () => {
+  it("un findUnique que lanza (p.ej. numero con formato invalido a nivel de driver) se trata igual que 'no encontrado' -- nunca propaga la excepcion", async () => {
     const tx = {
       datasetVersion: { findUnique: vi.fn().mockRejectedValue(new Error("invalid input syntax")) },
       bitacoraAccesoInvestigador: { create: vi.fn().mockResolvedValue(undefined) },
     };
 
-    const resultado = await autorizarAccesoDatasetInvestigador(tx, "usuario-1", "###no-es-un-id###");
+    const resultado = await autorizarAccesoDatasetInvestigador(tx, "usuario-1", -1);
 
     expect(resultado).toEqual({ autorizado: false, codigoHttp: 404, motivo: "DATASET_NO_DISPONIBLE" });
   });
