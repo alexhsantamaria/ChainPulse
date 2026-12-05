@@ -28,6 +28,8 @@ export {
   // criterio que el resto de esta lista.
   LIMITE_CONSULTA_EJECUTAR,
   codificarHuellaConsultaAutenticada,
+  // Incremento 6 (Investigacion/S13), PR5 -- idem (ver huella.ts).
+  LIMITE_SUGERENCIA_PREGUNTA,
   calcularSegundosHastaProximoIntentoPermitido,
   type BucketConteo,
 } from "./huella";
@@ -39,7 +41,9 @@ export type BucketLimiteTasa =
   | "DESBLOQUEO_DETALLE"
   | "LOGIN_PLATAFORMA"
   | "VERIFICACION_MFA_PLATAFORMA"
-  | "CONSULTA_EJECUTAR";
+  | "CONSULTA_EJECUTAR"
+  // Incremento 6 (Investigacion/S13), PR5.
+  | "SUGERENCIA_PREGUNTA";
 
 export interface ResultadoLimiteTasa {
   contador: number;
