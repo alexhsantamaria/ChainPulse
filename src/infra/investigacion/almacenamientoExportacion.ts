@@ -20,8 +20,9 @@
 // prefijo privado "research/exports/", nunca con ACL publica, nunca
 // listado publico, escritura exclusivamente servidor->R2.
 //
-// Este archivo NO implementa GetObject, URL firmada ni ningun endpoint
-// de descarga -- eso es alcance explicito del PR siguiente.
+// La escritura y el mantenimiento permanecen en este archivo. La firma
+// temporal de lectura vive separada en urlDescargaExportacion.ts (PR8),
+// para que este contrato no gane accidentalmente una operacion de lectura.
 import { S3Client, PutObjectCommand, DeleteObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 
 /** Prefijo canonico UNICO bajo el que puede existir un objeto de
