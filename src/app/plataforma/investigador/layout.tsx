@@ -17,6 +17,18 @@
 import Link from "next/link";
 import { requireInvestigadorOrRedirect } from "@/infra/auth/sessionPlataforma";
 
+// Fuerza renderizado dinamico en TODA la subrama "/plataforma/investigador/**".
+// Corrige un fallo real de build en Vercel Preview (PR #70): sin esto, Next
+// intenta prerenderizar estaticamente paginas anidadas (p.ej.
+// datasets/page.tsx) que consultan Prisma/sesion en tiempo de solicitud, y
+// el prerender falla con P1000 (no hay DATABASE_URL/sesion disponible en
+// build time). Se declara aca, en el layout, porque Next.js App Router
+// hereda "dynamic" del layout a TODAS las paginas anidadas del segmento --
+// ninguna pagina nueva bajo este directorio puede "olvidarse" de declararlo
+// por separado (mismo criterio de "un unico lugar" que el guard de rol de
+// mas arriba).
+export const dynamic = "force-dynamic";
+
 export default async function LayoutInvestigador({ children }: { children: React.ReactNode }) {
   const sesion = await requireInvestigadorOrRedirect();
 

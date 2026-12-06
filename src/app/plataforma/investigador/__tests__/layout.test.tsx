@@ -18,6 +18,12 @@ afterEach(() => {
 });
 
 describe("LayoutInvestigador", () => {
+  it("declara el segmento completo como dinamico (force-dynamic) -- evita prerender estatico con Prisma/sesion en build time (regresion Vercel Preview PR #70)", async () => {
+    const modulo = await import("../layout");
+
+    expect(modulo.dynamic).toBe("force-dynamic");
+  });
+
   it("sesion INVESTIGADOR vigente -- renderiza nav con los dos enlaces del area y la sesion, sin redirigir", async () => {
     requireInvestigadorOrRedirectMock.mockResolvedValue({
       usuarioId: "investigador-1",
