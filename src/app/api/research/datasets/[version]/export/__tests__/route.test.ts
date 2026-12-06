@@ -21,6 +21,29 @@ import { ReintentarSolicitudExportacionError } from "@/infra/investigacion/solic
 const transactionMock = vi.fn((fn: (tx: unknown) => unknown) => fn({}));
 vi.mock("@/infra/prisma/client", () => ({ prisma: { $transaction: (fn: (tx: unknown) => unknown) => transactionMock(fn) } }));
 
+// PR7 (Objetivo 4) -- la ruta ahora encola atomicamente el job de
+// generacion de exportacion DENTRO de la misma transaccion. Se mockea el
+// boss (nunca una conexion real a pg-boss/Postgres) y la funcion de
+// encolado -- estas pruebas verifican SOLO que la ruta llama a lo
+// correcto con los argumentos correctos, nunca el comportamiento real de
+// pg-boss (ver exportacionDatasetJob.test.ts para eso).
+const obtenerBossMock = vi.fn();
+vi.mock("@/infra/jobs/pgBoss", () => ({ obtenerBoss: (...args: unknown[]) => obtenerBossMock(...args) }));
+
+const encolarGeneracionExportacionMock = vi.fn();
+vi.mock("@/infra/investigacion/exportacionDatasetJob", () => ({
+  encolarGeneracionExportacion: (...args: unknown[]) => encolarGeneracionExportacionMock(...args),
+}));
+
+// fromPrisma(tx) es una funcion pura de pg-boss (envuelve `tx` en un
+// adaptador Db) -- se deja SIN mockear (no toca red), pero se intercepta
+// para poder verificar con que `tx` se la invoca.
+const fromPrismaMock = vi.fn((tx: unknown) => ({ tx }));
+vi.mock("pg-boss", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("pg-boss")>();
+  return { ...actual, fromPrisma: (tx: unknown) => fromPrismaMock(tx) };
+});
+
 function construirRequest(
   body: string,
   opciones: { conOrigen?: boolean; claveIdempotencia?: string | null } = {},
@@ -40,12 +63,17 @@ function construirContext(version: string) {
 
 const SOLICITUD = { id: "exp-1", estado: "PENDIENTE", formato: "CSV", createdAt: new Date("2026-12-06T00:00:00.000Z") };
 
+const BOSS_FALSO = { nombre: "boss-falso" };
+
 beforeEach(() => {
   vi.clearAllMocks();
   process.env.PLATAFORMA_ORIGENES_PERMITIDOS = "https://plataforma.example.com";
   transactionMock.mockImplementation((fn: (tx: unknown) => unknown) => fn({}));
   requireInvestigadorMock.mockResolvedValue({ sesion: { usuarioId: "investigador-1", rol: "INVESTIGADOR", sessionVersion: 1 } });
   solicitarExportacionMock.mockResolvedValue({ ok: true, creada: true, solicitud: SOLICITUD });
+  obtenerBossMock.mockResolvedValue(BOSS_FALSO);
+  encolarGeneracionExportacionMock.mockResolvedValue("job-id");
+  fromPrismaMock.mockImplementation((tx: unknown) => ({ tx }));
 });
 
 describe("POST /api/research/datasets/[version]/export", () => {
@@ -203,12 +231,82 @@ describe("POST /api/research/datasets/[version]/export", () => {
     expect(respuesta.status).toBe(503);
   });
 
-  it("16. no encola ningun job ni invoca un cliente R2 -- la ruta no importa ningun modulo de colas o de R2", async () => {
+  it("16/24. la ruta nunca invoca un cliente R2 ni genera/importa una URL firmada -- el unico efecto de infraestructura es encolar el job (PR7 Objetivo 4)", async () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const fuente = readFileSync(resolve(__dirname, "../route.ts"), "utf-8");
 
-    expect(fuente).not.toMatch(/pg-boss|PgBoss|encolar|r2Client|@aws-sdk|PutObjectCommand|signedUrl|getSignedUrl/i);
+    expect(fuente).not.toMatch(/r2Client|@aws-sdk|PutObjectCommand|GetObjectCommand|signedUrl|getSignedUrl/i);
+  });
+
+  it("#21 encola atomicamente con fromPrisma(tx) DENTRO de la misma transaccion cuando la solicitud queda PENDIENTE", async () => {
+    const { POST } = await import("../route");
+
+    await POST(
+      construirRequest(JSON.stringify({ formato: "CSV", proposito: "Tesis de maestria" })),
+      construirContext("3"),
+    );
+
+    expect(obtenerBossMock).toHaveBeenCalledTimes(1);
+    expect(fromPrismaMock).toHaveBeenCalledWith({}); // mismo `tx` que recibio solicitarExportacionInvestigador
+    expect(encolarGeneracionExportacionMock).toHaveBeenCalledWith(
+      BOSS_FALSO,
+      { solicitudId: "exp-1" },
+      { db: { tx: {} } },
+    );
+  });
+
+  it("#27 repeticion idempotente (creada=false) PENDIENTE -- SI vuelve a asegurar el job (singletonKey evita duplicarlo), no crea una segunda solicitud", async () => {
+    solicitarExportacionMock.mockResolvedValue({ ok: true, creada: false, solicitud: SOLICITUD });
+    const { POST } = await import("../route");
+
+    const respuesta = await POST(
+      construirRequest(JSON.stringify({ formato: "CSV", proposito: "Tesis de maestria" })),
+      construirContext("3"),
+    );
+
+    expect(respuesta.status).toBe(200);
+    expect(encolarGeneracionExportacionMock).toHaveBeenCalledTimes(1);
+    expect(encolarGeneracionExportacionMock).toHaveBeenCalledWith(BOSS_FALSO, { solicitudId: "exp-1" }, expect.anything());
+  });
+
+  it("una repeticion que devuelve una solicitud en un estado QUE YA NO es PENDIENTE (reclamada/terminal) nunca vuelve a encolar", async () => {
+    solicitarExportacionMock.mockResolvedValue({
+      ok: true,
+      creada: false,
+      solicitud: { ...SOLICITUD, estado: "PROCESANDO" },
+    });
+    const { POST } = await import("../route");
+
+    await POST(construirRequest(JSON.stringify({ formato: "CSV", proposito: "x" })), construirContext("3"));
+
+    expect(encolarGeneracionExportacionMock).not.toHaveBeenCalled();
+  });
+
+  it("respuesta ok:false (409/404/503) nunca encola nada", async () => {
+    solicitarExportacionMock.mockResolvedValue({ ok: false, codigoHttp: 409, motivo: "SOLICITUD_EXPORTACION_ACTIVA" });
+    const { POST } = await import("../route");
+
+    await POST(construirRequest(JSON.stringify({ formato: "CSV", proposito: "x" })), construirContext("3"));
+
+    expect(encolarGeneracionExportacionMock).not.toHaveBeenCalled();
+  });
+
+  it("#28 ninguna respuesta HTTP de esta ruta afirma que la descarga esta disponible -- nunca objetoStorageKey, URL ni estado distinto de PENDIENTE en la primera respuesta", async () => {
+    const { POST } = await import("../route");
+
+    const respuesta = await POST(
+      construirRequest(JSON.stringify({ formato: "CSV", proposito: "Tesis de maestria" })),
+      construirContext("3"),
+    );
+    const cuerpo = await respuesta.json();
+
+    expect(cuerpo.solicitud.estado).toBe("PENDIENTE");
+    expect(cuerpo.solicitud).not.toHaveProperty("objetoStorageKey");
+    const json = JSON.stringify(cuerpo);
+    expect(json.toLowerCase()).not.toContain("objetostoragekey");
+    expect(json.toLowerCase()).not.toContain("signedurl");
+    expect(json).not.toContain("https://");
   });
 
   it("origen no permitido -- 403 antes de tocar sesion/autorizacion", async () => {

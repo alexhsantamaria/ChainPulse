@@ -29,6 +29,7 @@
 //     si es FalloRegistroAuditoriaError, como 503 -- nunca un bucle.
 import { NextResponse } from "next/server";
 import * as Sentry from "@sentry/nextjs";
+import { fromPrisma } from "pg-boss";
 import { z } from "zod";
 import { prisma } from "@/infra/prisma/client";
 import { logError } from "@/infra/log";
@@ -42,6 +43,8 @@ import {
   ReintentarSolicitudExportacionError,
   type ResultadoSolicitudExportacion,
 } from "@/infra/investigacion/solicitudExportacion";
+import { obtenerBoss } from "@/infra/jobs/pgBoss";
+import { encolarGeneracionExportacion } from "@/infra/investigacion/exportacionDatasetJob";
 
 const versionParamSchema = z.coerce.number().int().positive();
 
@@ -91,8 +94,33 @@ export async function POST(request: Request, context: { params: Promise<{ versio
     claveIdempotencia: validacionClave.clave,
   };
 
+  // PR7 (Objetivo 4 -- encolado atomico): el job de generacion se encola
+  // con el adaptador OFICIAL fromPrisma(tx) de pg-boss DENTRO de la MISMA
+  // transaccion que crea/reutiliza la solicitud -- si el encolado falla
+  // por cualquier motivo, Postgres revierte TODO (nunca queda una
+  // solicitud PENDIENTE sin su job). Se encola exactamente cuando el
+  // resultado queda en estado PENDIENTE -- tanto si esta invocacion la
+  // creo (creada=true, SIEMPRE nace PENDIENTE) como si una repeticion
+  // idempotente (creada=false, misma clave de idempotencia) devolvio una
+  // solicitud que TODAVIA esta PENDIENTE: `singletonKey=solicitudId`
+  // (encolarGeneracionExportacion) garantiza que esa repeticion nunca
+  // duplique el job, solo asegura que exista. Si la repeticion idempotente
+  // devuelve una solicitud en cualquier otro estado (PROCESANDO ya
+  // reclamada, o un estado terminal) nunca se vuelve a encolar.
+  const boss = await obtenerBoss();
+
   const ejecutarIntento = () =>
-    prisma.$transaction((tx: unknown) => solicitarExportacionInvestigador(tx, parametrosSolicitud));
+    prisma.$transaction(async (tx: unknown) => {
+      const resultado = await solicitarExportacionInvestigador(tx, parametrosSolicitud);
+      if (resultado.ok && resultado.solicitud.estado === "PENDIENTE") {
+        await encolarGeneracionExportacion(
+          boss,
+          { solicitudId: resultado.solicitud.id },
+          { db: fromPrisma(tx as Parameters<typeof fromPrisma>[0]) },
+        );
+      }
+      return resultado;
+    });
 
   try {
     let resultado: ResultadoSolicitudExportacion;
