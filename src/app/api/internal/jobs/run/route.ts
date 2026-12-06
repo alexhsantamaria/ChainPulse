@@ -15,6 +15,16 @@ import { NextResponse } from "next/server";
 import { obtenerBoss } from "@/infra/jobs/pgBoss";
 import { encolarPurgaHuellaOrigen, procesarPurgaHuellaOrigen } from "@/infra/jobs/purgaHuellaOrigenJob";
 import { procesarImportacionesCsv } from "@/infra/kpis/cobertura/job";
+import { procesarConstruccionDataset } from "@/infra/investigacion/construccionDatasetJob";
+import { procesarGeneracionExportacion } from "@/infra/investigacion/exportacionDatasetJob";
+import {
+  invalidarExportacionesPorDatasetRetirado,
+  expirarSolicitudesExportacionCompletadas,
+  limpiarObjetosExportacionCancelada,
+  reencolarExportacionesConLeaseVencido,
+} from "@/infra/investigacion/exportacionMantenimiento";
+import { ClienteAlmacenamientoExportacionR2 } from "@/infra/investigacion/almacenamientoExportacion";
+import { prisma } from "@/infra/prisma/client";
 import { logError } from "@/infra/log";
 
 export const runtime = "nodejs"; // pg-boss necesita el pool "pg" (modulo "node:net"), no corre en Edge.
@@ -58,7 +68,89 @@ export async function GET(request: Request) {
       // respuesta lo refleja, pero no se propaga como error 500 general.
       logError("api/internal/jobs/run (importacionesCsv)", err);
     }
-    return NextResponse.json({ ok: true, ...resultadoPurga, importacionesCsv: resultadoImportacionesCsv });
+
+    // Cola de construccion de dataset (Investigacion, PR3) -- via de
+    // respaldo del mismo tipo que importacionesCsv de arriba:
+    // iniciarRecomputacionDataset() encola UNA vez (singletonKey=
+    // datasetVersionId), este GET solo retira y procesa lo ya encolado.
+    // Confirmado como un hueco preexistente (nunca estaba conectado a
+    // esta ruta interna) -- se conecta aqui como parte de PR7 porque el
+    // Objetivo 5 de Alex lista explicitamente "construccion de datasets"
+    // entre las colas que esta ruta debe integrar sin romper las demas.
+    let resultadoConstruccionDataset: { procesados: number } = { procesados: 0 };
+    try {
+      resultadoConstruccionDataset = await procesarConstruccionDataset(boss);
+    } catch (err) {
+      logError("api/internal/jobs/run (construccionDataset)", err);
+    }
+
+    // PR7 -- exportaciones de investigador: generacion (cola de pg-boss)
+    // + los dos lotes de mantenimiento (invalidacion por retiro,
+    // expiracion por retencion de 24h). Un cliente R2 REAL unico,
+    // reutilizado por las tres llamadas (nunca credenciales de Neon en
+    // este archivo, nunca mas de un cliente). Cada pieza en su PROPIO
+    // try/catch -- un fallo aislado de exportaciones (generacion,
+    // invalidacion o expiracion) nunca debe ocultar los resultados ya
+    // obtenidos de purga/importaciones/construccion de arriba, y el
+    // fallo de una no debe impedir que las otras dos corran.
+    const almacenamientoExportacion = new ClienteAlmacenamientoExportacionR2();
+
+    let resultadoGeneracionExportacion: { procesados: number } = { procesados: 0 };
+    try {
+      resultadoGeneracionExportacion = await procesarGeneracionExportacion(boss, almacenamientoExportacion);
+    } catch (err) {
+      logError("api/internal/jobs/run (generacionExportacion)", err);
+    }
+
+    let resultadoInvalidacionExportacion: { procesadas: number } = { procesadas: 0 };
+    try {
+      resultadoInvalidacionExportacion = await invalidarExportacionesPorDatasetRetirado(prisma, almacenamientoExportacion);
+    } catch (err) {
+      logError("api/internal/jobs/run (invalidacionExportacion)", err);
+    }
+
+    let resultadoExpiracionExportacion: { procesadas: number } = { procesadas: 0 };
+    try {
+      resultadoExpiracionExportacion = await expirarSolicitudesExportacionCompletadas(prisma, almacenamientoExportacion);
+    } catch (err) {
+      logError("api/internal/jobs/run (expiracionExportacion)", err);
+    }
+
+    // Limpieza de objetos huerfanos recuperables (correccion de Alex,
+    // 2026-12-06): una fila CANCELADA cuyo objetoStorageKey quedo
+    // persistido porque la eliminacion fallo en el momento de la carrera
+    // (generacionExportacion.ts, liberarObjetoTrasCarreraPerdida) -- su
+    // propio try/catch, igual criterio que las demas piezas de arriba.
+    let resultadoLimpiezaExportacionCancelada: { procesadas: number } = { procesadas: 0 };
+    try {
+      resultadoLimpiezaExportacionCancelada = await limpiarObjetosExportacionCancelada(prisma, almacenamientoExportacion);
+    } catch (err) {
+      logError("api/internal/jobs/run (limpiezaExportacionCancelada)", err);
+    }
+
+    // Reencolado de solicitudes con lease vencido (segunda correccion de
+    // Alex, 2026-12-06): recupera un worker colgado/crasheado cuyo
+    // ultimo resultado conocido fue RECLAMADA_POR_OTRO_WORKER de otro
+    // intento -- su propio try/catch, igual criterio que las demas
+    // piezas de arriba.
+    let resultadoReencoladoLeaseVencido: { procesadas: number } = { procesadas: 0 };
+    try {
+      resultadoReencoladoLeaseVencido = await reencolarExportacionesConLeaseVencido(prisma, boss);
+    } catch (err) {
+      logError("api/internal/jobs/run (reencoladoLeaseVencido)", err);
+    }
+
+    return NextResponse.json({
+      ok: true,
+      ...resultadoPurga,
+      importacionesCsv: resultadoImportacionesCsv,
+      construccionDataset: resultadoConstruccionDataset,
+      generacionExportacion: resultadoGeneracionExportacion,
+      invalidacionExportacion: resultadoInvalidacionExportacion,
+      expiracionExportacion: resultadoExpiracionExportacion,
+      limpiezaExportacionCancelada: resultadoLimpiezaExportacionCancelada,
+      reencoladoLeaseVencido: resultadoReencoladoLeaseVencido,
+    });
   } catch (err) {
     logError("api/internal/jobs/run", err);
     return NextResponse.json({ ok: false, error: "ERROR_INTERNO" }, { status: 500 });
