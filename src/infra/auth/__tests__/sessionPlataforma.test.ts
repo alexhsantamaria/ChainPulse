@@ -359,3 +359,56 @@ describe("requireAdministradorPlataformaOrRedirect", () => {
     await expect(requireAdministradorPlataformaOrRedirect()).rejects.toThrow("REDIRECT:/plataforma/login");
   });
 });
+
+// Incremento 6, PR9 -- mismo patron de pruebas que
+// requireAdministradorPlataformaOrRedirect() de arriba, para el guard de
+// Server Components del area exclusiva del investigador.
+describe("requireInvestigadorOrRedirect", () => {
+  it("CURADOR_METODOLOGICO con sesion vigente -- redirige a /plataforma/rf20/cuestionarios por defecto, nunca entra al area de investigador", async () => {
+    const config = await import("@/auth.config.plataforma");
+    cookieTokenActual = await config.crearTokenSesionPlataforma({
+      usuarioId: "curador-1",
+      rol: "CURADOR_METODOLOGICO",
+      sessionVersion: 1,
+    });
+    prismaQueryRawMock.mockResolvedValue([{ activo: true, rol: "CURADOR_METODOLOGICO", sessionVersion: 1 }]);
+    const { requireInvestigadorOrRedirect } = await import("../sessionPlataforma");
+
+    await expect(requireInvestigadorOrRedirect()).rejects.toThrow("REDIRECT:/plataforma/rf20/cuestionarios");
+  });
+
+  it("ADMINISTRADOR_PLATAFORMA con sesion vigente -- tampoco obtiene acceso implicito, redirige", async () => {
+    const config = await import("@/auth.config.plataforma");
+    cookieTokenActual = await config.crearTokenSesionPlataforma({
+      usuarioId: "admin-1",
+      rol: "ADMINISTRADOR_PLATAFORMA",
+      sessionVersion: 1,
+    });
+    prismaQueryRawMock.mockResolvedValue([{ activo: true, rol: "ADMINISTRADOR_PLATAFORMA", sessionVersion: 1 }]);
+    const { requireInvestigadorOrRedirect } = await import("../sessionPlataforma");
+
+    await expect(requireInvestigadorOrRedirect()).rejects.toThrow("REDIRECT:/plataforma/rf20/cuestionarios");
+  });
+
+  it("INVESTIGADOR con sesion vigente -- devuelve la sesion, no redirige", async () => {
+    const config = await import("@/auth.config.plataforma");
+    cookieTokenActual = await config.crearTokenSesionPlataforma({
+      usuarioId: "investigador-1",
+      rol: "INVESTIGADOR",
+      sessionVersion: 1,
+    });
+    prismaQueryRawMock.mockResolvedValue([{ activo: true, rol: "INVESTIGADOR", sessionVersion: 1 }]);
+    const { requireInvestigadorOrRedirect } = await import("../sessionPlataforma");
+
+    const sesion = await requireInvestigadorOrRedirect();
+
+    expect(sesion.rol).toBe("INVESTIGADOR");
+    expect(redirectMock).not.toHaveBeenCalled();
+  });
+
+  it("sin sesion -- redirige a /plataforma/login, no al rutaNoAutorizado (no llega a evaluar el rol)", async () => {
+    const { requireInvestigadorOrRedirect } = await import("../sessionPlataforma");
+
+    await expect(requireInvestigadorOrRedirect()).rejects.toThrow("REDIRECT:/plataforma/login");
+  });
+});
