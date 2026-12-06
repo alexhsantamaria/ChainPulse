@@ -240,3 +240,20 @@ export async function requireAdministradorPlataformaOrRedirect(
   if (sesion.rol !== "ADMINISTRADOR_PLATAFORMA") redirect(rutaNoAutorizado);
   return sesion;
 }
+
+/** Equivalente a requireInvestigadorRuta() para Server Components (Incremento
+ * 6, PR9) -- mismo patron exacto que requireAdministradorPlataformaOrRedirect()
+ * de arriba. "/plataforma/investigador" es el area exclusiva del rol
+ * INVESTIGADOR (PR9); un ADMINISTRADOR_PLATAFORMA o CURADOR_METODOLOGICO con
+ * sesion vigente pero rol incorrecto nunca entra -- se redirige al mismo
+ * destino que un usuario SIN sesion no deberia alcanzar por accidente
+ * (rutaNoAutorizado por defecto es la pantalla RF20, que es a lo que esos
+ * dos roles SI tienen acceso), nunca se le concede el area de investigador. */
+export async function requireInvestigadorOrRedirect(
+  rutaNoAutorizado = "/plataforma/rf20/cuestionarios",
+  rutaSinSesion = "/plataforma/login",
+): Promise<SesionPlataformaValida> {
+  const sesion = await requireSesionPlataformaOrRedirect(rutaSinSesion);
+  if (sesion.rol !== "INVESTIGADOR") redirect(rutaNoAutorizado);
+  return sesion;
+}
