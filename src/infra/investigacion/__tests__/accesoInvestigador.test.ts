@@ -1,6 +1,14 @@
-// Pruebas -- autorizarAccesoDatasetInvestigador() (Incremento 6, PR4/PR5).
-// Mismo patron que construccionDataset.test.ts: un `tx` de Prisma FALSO
-// (vi.fn()), sin depender de una conexion real a Postgres.
+// Pruebas -- autorizarAccesoDatasetInvestigador() (Incremento 6,
+// PR4/PR5/PR6). Mismo patron que construccionDataset.test.ts: un `tx` de
+// Prisma FALSO (vi.fn()), sin depender de una conexion real a Postgres.
+//
+// CORRECCION PR6 (ronda de revision): un fallo de auditoria ya NO se
+// representa como un valor devuelto {autorizado:false, codigoHttp:503,
+// ...} -- la funcion LANZA FalloRegistroAuditoriaError (ver su cabecera:
+// un INSERT que falla deja la transaccion de Postgres abortada, y
+// devolver un valor desde ahi nunca llega a buen puerto porque el COMMIT
+// posterior de prisma.$transaction(...) fallaria igual). Las pruebas de
+// ese caso usan `rejects.toThrow`, nunca `toEqual` sobre un valor 503.
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
 const logErrorMock = vi.fn();
@@ -10,6 +18,7 @@ import {
   autorizarAccesoDatasetInvestigador,
   ACCION_CONSULTAR_DATASET,
   ACCION_SOLICITAR_EXPORTACION,
+  FalloRegistroAuditoriaError,
 } from "../accesoInvestigador";
 
 function crearTx(opciones: {
@@ -77,21 +86,30 @@ describe("autorizarAccesoDatasetInvestigador", () => {
     });
   });
 
-  it("ACCION_SOLICITAR_EXPORTACION sobre un dataset PUBLICADO -- NUNCA autoriza, responde 501/EXPORTACION_NO_DISPONIBLE (correccion de Alex, PR5)", async () => {
+  it("ACCION_SOLICITAR_EXPORTACION sobre un dataset PUBLICADO -- SI autoriza (PR6: la capa de 'no fingir completado' ya no vive aqui, ver solicitudExportacion.ts)", async () => {
     const tx = crearTx({ datasetVersion: { id: "v1", numero: 3, estado: "PUBLICADO" } });
 
     const resultado = await autorizarAccesoDatasetInvestigador(tx, "usuario-1", 3, ACCION_SOLICITAR_EXPORTACION);
 
-    expect(resultado).toEqual({ autorizado: false, codigoHttp: 501, motivo: "EXPORTACION_NO_DISPONIBLE" });
+    expect(resultado).toEqual({
+      autorizado: true,
+      datasetVersion: {
+        id: "v1",
+        numero: 3,
+        totalOrganizaciones: 25,
+        totalContribuciones: 140,
+        publicadoEn: new Date("2026-12-01T00:00:00.000Z"),
+      },
+    });
     expect(tx.bitacoraAccesoInvestigador.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         accion: ACCION_SOLICITAR_EXPORTACION,
-        filtrosUsados: expect.objectContaining({ exito: false, motivo: "NO_DISPONIBLE" }),
+        filtrosUsados: expect.objectContaining({ exito: true, motivo: "AUTORIZADO" }),
       }),
     });
   });
 
-  it("ACCION_SOLICITAR_EXPORTACION sobre un dataset NO publicado -- sigue siendo el 404 generico, no 501 (el dataset en si no es elegible)", async () => {
+  it("ACCION_SOLICITAR_EXPORTACION sobre un dataset NO publicado -- el MISMO 404 generico que ACCION_CONSULTAR_DATASET (el dataset en si no es elegible)", async () => {
     const tx = crearTx({ datasetVersion: { id: "v1", numero: 3, estado: "BORRADOR" } });
 
     const resultado = await autorizarAccesoDatasetInvestigador(tx, "usuario-1", 3, ACCION_SOLICITAR_EXPORTACION);
@@ -99,7 +117,7 @@ describe("autorizarAccesoDatasetInvestigador", () => {
     expect(resultado).toEqual({ autorizado: false, codigoHttp: 404, motivo: "DATASET_NO_DISPONIBLE" });
   });
 
-  it("ACCION_CONSULTAR_DATASET (default) sobre un dataset PUBLICADO sigue autorizando -- la correccion de exportacion no afecta la lectura simple", async () => {
+  it("ACCION_CONSULTAR_DATASET (default) sobre un dataset PUBLICADO sigue autorizando -- ambas acciones comparten la misma regla de elegibilidad desde PR6", async () => {
     const tx = crearTx({ datasetVersion: { id: "v1", numero: 3, estado: "PUBLICADO" } });
 
     const resultado = await autorizarAccesoDatasetInvestigador(tx, "usuario-1", 3);
@@ -107,12 +125,12 @@ describe("autorizarAccesoDatasetInvestigador", () => {
     expect(resultado.autorizado).toBe(true);
   });
 
-  it("fallo de bitacora durante una solicitud de exportacion sigue siendo 503, antes que el 501", async () => {
+  it("fallo de bitacora durante una solicitud de exportacion LANZA FalloRegistroAuditoriaError, antes de cualquier autorizacion", async () => {
     const tx = crearTx({ datasetVersion: { id: "v1", numero: 3, estado: "PUBLICADO" }, fallaAuditoria: true });
 
-    const resultado = await autorizarAccesoDatasetInvestigador(tx, "usuario-1", 3, ACCION_SOLICITAR_EXPORTACION);
-
-    expect(resultado).toEqual({ autorizado: false, codigoHttp: 503, motivo: "FALLO_REGISTRO_AUDITORIA" });
+    await expect(
+      autorizarAccesoDatasetInvestigador(tx, "usuario-1", 3, ACCION_SOLICITAR_EXPORTACION),
+    ).rejects.toThrow(FalloRegistroAuditoriaError);
   });
 
   it("dataset inexistente -- 404 generico, sin filtrar si existe o no", async () => {
@@ -169,15 +187,13 @@ describe("autorizarAccesoDatasetInvestigador", () => {
     expect(tx.bitacoraAccesoInvestigador.create).toHaveBeenCalledTimes(2);
   });
 
-  it("un fallo al registrar la bitacora CIERRA el acceso -- nunca se concede sin poder confirmar el registro", async () => {
+  it("un fallo al registrar la bitacora CIERRA el acceso -- LANZA en vez de conceder acceso sin poder confirmar el registro", async () => {
     const tx = crearTx({
       datasetVersion: { id: "v1", numero: 1, estado: "PUBLICADO" },
       fallaAuditoria: true,
     });
 
-    const resultado = await autorizarAccesoDatasetInvestigador(tx, "usuario-1", 1);
-
-    expect(resultado).toEqual({ autorizado: false, codigoHttp: 503, motivo: "FALLO_REGISTRO_AUDITORIA" });
+    await expect(autorizarAccesoDatasetInvestigador(tx, "usuario-1", 1)).rejects.toThrow(FalloRegistroAuditoriaError);
     expect(logErrorMock).toHaveBeenCalled();
   });
 

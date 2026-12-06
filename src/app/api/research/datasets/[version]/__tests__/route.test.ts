@@ -15,6 +15,8 @@ vi.mock("@/infra/investigacion/accesoInvestigador", async (importOriginal) => {
   return { ...actual, autorizarAccesoDatasetInvestigador: (...args: unknown[]) => autorizarAccesoMock(...args) };
 });
 
+import { FalloRegistroAuditoriaError } from "@/infra/investigacion/accesoInvestigador";
+
 const transactionMock = vi.fn((fn: (tx: unknown) => unknown) => fn({}));
 vi.mock("@/infra/prisma/client", () => ({ prisma: { $transaction: (fn: (tx: unknown) => unknown) => transactionMock(fn) } }));
 
@@ -119,8 +121,8 @@ describe("GET /api/research/datasets/[version]", () => {
     },
   );
 
-  it("fallo de bitacora cierra el acceso -- 503, nunca devuelve el dataset", async () => {
-    autorizarAccesoMock.mockResolvedValue({ autorizado: false, codigoHttp: 503, motivo: "FALLO_REGISTRO_AUDITORIA" });
+  it("fallo de bitacora cierra el acceso -- 503, nunca devuelve el dataset (PR6: autorizarAccesoDatasetInvestigador ahora LANZA FalloRegistroAuditoriaError en vez de devolver un valor, ver su cabecera)", async () => {
+    autorizarAccesoMock.mockRejectedValue(new FalloRegistroAuditoriaError());
     const { GET } = await import("../route");
 
     const respuesta = await GET(new Request("http://localhost"), construirContext("3"));
