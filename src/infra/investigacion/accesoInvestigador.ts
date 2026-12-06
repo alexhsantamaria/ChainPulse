@@ -1,84 +1,74 @@
-// Infraestructura — Incremento 6 (Investigacion), PR4/PR5: autorizacion de
-// acceso a un DatasetVersion para el actor INVESTIGADOR + bitacora de
+// Infraestructura — Incremento 6 (Investigacion), PR4/PR5/PR6: autorizacion
+// de acceso a un DatasetVersion para el actor INVESTIGADOR + bitacora de
 // acceso (MVP-DEFINITIVO.md Seccion 9, "Auditoria de acceso a datos de
 // investigacion"; PLAN-DE-TRABAJO.md, bloque "Incremento 6").
 //
 // Reutiliza requireInvestigadorRuta() (src/infra/auth/sessionPlataforma.ts)
 // para la capa de SESION/ROL (401/403) -- este archivo solo cubre la capa
 // siguiente: dado un UsuarioPlataforma ya autenticado con rol
-// INVESTIGADOR, decide si puede ver un DatasetVersion concreto (404
-// generico si no existe o no esta PUBLICADO -- nunca distingue las dos
-// cosas de cara afuera, para no dar un oraculo de enumeracion) y deja
+// INVESTIGADOR, decide si puede operar sobre un DatasetVersion concreto
+// (404 generico si no existe o no esta PUBLICADO -- nunca distingue las
+// dos cosas de cara afuera, para no dar un oraculo de enumeracion) y deja
 // constancia de CADA intento (exito o rechazo) en
 // BitacoraAccesoInvestigador.
 //
-// "Mantener separacion entre autorizacion y lectura del dataset" (Alex,
-// PR4): este modulo devuelve SOLO metadatos agregados y no sensibles de
-// la version (id/numero/totales/publicadoEn) para que una ruta confirme
-// que puede proceder -- nunca lee ni devuelve DatasetContribution, ni el
-// "manifiesto" interno (checkpoint/reclamo/metricas operativas del job de
-// construccion, PR3 -- nunca para el investigador). Esa lectura de
-// contribuciones es de un PR posterior (lectura agregada de datos, fuera
-// de alcance).
+// REFACTOR PR6 (Alex): la rama que en PR5 forzaba 501/EXPORTACION_NO_
+// DISPONIBLE para TODA solicitud de exportacion (aunque el dataset fuera
+// PUBLICADO) queda ELIMINADA -- ya existe un modelo persistente/
+// idempotente para el ESTADO de una solicitud de exportacion
+// (SolicitudExportacionInvestigador, PR5b), asi que "el dataset es
+// elegible" y "puedo crear una solicitud de exportacion" vuelven a ser la
+// MISMA pregunta para esta funcion. La garantia de "no fingir que el
+// archivo ya existe" YA NO vive aqui -- vive en solicitudExportacion.ts.
 //
-// CORRECCION (Alex, PR5): "solicitar exportacion" NUNCA concede acceso
-// todavia, ni siquiera cuando el dataset es elegible (PUBLICADO) --
-// mientras no exista un modelo persistente/idempotente para el ESTADO
-// de una solicitud de exportacion (pendiente de autorizacion, ver
-// solicitudExportacion.ts), la funcionalidad en si NO esta disponible.
-// Por eso accion=ACCION_SOLICITAR_EXPORTACION tiene una rama propia mas
-// abajo (motivoInterno="NO_DISPONIBLE", 501) que NUNCA llega a
-// "autorizado:true", aunque el dataset exista y este publicado -- "el
-// dataset es elegible" y "la exportacion esta disponible" son dos
-// preguntas distintas, y esta funcion nunca confunde la primera por la
-// segunda.
+// CORRECCION PR6 (ronda de revision -- fallo de auditoria dentro de una
+// transaccion de Postgres): la version anterior de esta funcion ATRAPABA
+// el error del INSERT a bitacora_acceso_investigador y devolvia un VALOR
+// {autorizado:false, codigoHttp:503, ...} desde DENTRO de la misma
+// transaccion. Eso es incorrecto: un INSERT que falla por una razon SQL
+// real deja la transaccion de Postgres en estado ABORTADO (current
+// transaction is aborted, commands ignored until end of transaction
+// block) -- atrapar el error en JS no deshace ese estado. Si la funcion
+// devuelve normalmente despues de eso (en vez de lanzar),
+// prisma.$transaction(...) intenta hacer COMMIT de una transaccion ya
+// abortada, ese COMMIT falla, y el valor 503 que esta funcion devolvio se
+// PIERDE -- la ruta llamadora solo ve un error generico al esperar
+// prisma.$transaction(...) y termina respondiendo 500 en vez de 503. La
+// correccion: LANZAR FalloRegistroAuditoriaError (nunca devolver un
+// valor) ante un fallo real de auditoria, para que prisma.$transaction(...)
+// haga ROLLBACK de forma limpia (lanzar DENTRO del callback es
+// exactamente el mecanismo que Prisma espera para abortar una
+// transaccion interactiva) y el llamador (la ruta HTTP, FUERA de la
+// transaccion) reconozca este tipo de error especifico y traduzca a 503
+// -- cualquier OTRO error se sigue tratando como 500 generico.
 //
-// Nunca consulta hallazgos_expres_traza ni evaluaciones_expres_v2 --
-// este modulo no tiene ninguna razon para tocarlas (opera enteramente
-// sobre dataset_versiones/bitacora_acceso_investigador, ambas sin PII).
+// Nunca consulta hallazgos_expres_traza ni evaluaciones_expres_v2.
 //
-// PR5 -- cambio de clave de busqueda, de "id" (cuid interno) a "numero"
-// (el entero secuencial publico de DatasetVersion.numero): la ruta
-// GET /api/research/datasets/[version] (PR5) identifica la version por
-// su "numero" humano ("version 3"), nunca por un identificador opaco de
-// fila -- un investigador no tiene, ni deberia necesitar, el cuid interno.
-// El contrato de autorizacion/auditoria/fail-closed es exactamente el
-// mismo que en PR4, solo cambia la columna de busqueda.
+// PR5 -- cambio de clave de busqueda, de "id" (cuid interno) a "numero".
 import { logError } from "../log";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mismo criterio que TxInvestigacion en construccionDataset.ts: engineType="client" (ADR-0003) tipa PrismaClient/Tx como any en este entorno.
 export type TxAccesoInvestigador = any;
 
-/** Catalogo cerrado de acciones auditadas (PR4 dejaba el campo "accion" de
- * BitacoraAccesoInvestigador como String libre a proposito -- "no un enum
- * de Prisma todavia -- se cierra en el PR de endpoints si conviene",
- * comentario de schema.prisma -- PR5 es ese PR: cierra el catalogo aqui,
- * en dominio/infra, sin tocar el schema). */
+/** Catalogo cerrado de acciones auditadas. */
 export const ACCION_CONSULTAR_DATASET = "CONSULTAR_DATASET_INVESTIGADOR";
 export const ACCION_SOLICITAR_EXPORTACION = "SOLICITAR_EXPORTACION_INVESTIGADOR";
 
-/** Motivo interno (bitacora, nunca expuesto tal cual al llamador externo)
- * -- util para que un operador que revise la bitacora entienda que paso,
- * sin que la ruta HTTP distinga sus respuestas por esto (ver cabecera del
- * archivo: "sin filtrar informacion"). */
-export type MotivoInternoAcceso =
-  | "AUTORIZADO"
-  // Cubre tanto "no existe ninguna fila con ese numero" como "el numero
-  // no corresponde en absoluto a un DatasetVersion" (un recurso fuera del
-  // contrato de este modulo, p.ej. un numero que nunca se publico o un
-  // valor arbitrario) -- la unica consulta que este modulo sabe hacer es
-  // "buscar un DatasetVersion por numero", asi que cualquier numero que
-  // no resuelva a uno cae aca, sin distincion -- fail-closed, sin oraculo
-  // de enumeracion.
-  | "NO_ENCONTRADO"
-  | "ESTADO_NO_PUBLICADO"
-  | "FALLO_REGISTRO_AUDITORIA"
-  // PR5 (correccion de Alex) -- el dataset ES elegible (PUBLICADO) pero
-  // la FUNCIONALIDAD solicitada (exportacion) todavia no existe: nunca
-  // se mezcla con ESTADO_NO_PUBLICADO (que es sobre el dataset, no sobre
-  // la funcionalidad), ni con AUTORIZADO (que implicaria que algo se
-  // concedio).
-  | "NO_DISPONIBLE";
+/** Error de dominio -- se LANZA (nunca se devuelve como valor) cuando el
+ * INSERT de auditoria falla dentro de la transaccion. Ver el comentario
+ * de cabecera del archivo para el porque. Las rutas HTTP capturan este
+ * error FUERA de prisma.$transaction(...) y responden 503
+ * FALLO_REGISTRO_AUDITORIA explicitamente; cualquier otro error que
+ * llegue hasta ahi se trata como 500 inesperado. */
+export class FalloRegistroAuditoriaError extends Error {
+  constructor() {
+    super("No se pudo registrar el intento en BitacoraAccesoInvestigador");
+    this.name = "FalloRegistroAuditoriaError";
+  }
+}
+
+/** Motivo interno (bitacora, nunca expuesto tal cual al llamador externo). */
+export type MotivoInternoAcceso = "AUTORIZADO" | "NO_ENCONTRADO" | "ESTADO_NO_PUBLICADO";
 
 export interface DatasetVersionParaInvestigador {
   readonly id: string;
@@ -88,15 +78,12 @@ export interface DatasetVersionParaInvestigador {
   readonly publicadoEn: Date | null;
 }
 
+// PR6 (correccion de auditoria): ya NO incluye el miembro 503 -- ese caso
+// ahora se comunica lanzando FalloRegistroAuditoriaError, nunca
+// devolviendo un valor (ver cabecera del archivo).
 export type ResultadoAccesoDatasetInvestigador =
   | { readonly autorizado: true; readonly datasetVersion: DatasetVersionParaInvestigador }
-  | { readonly autorizado: false; readonly codigoHttp: 404; readonly motivo: "DATASET_NO_DISPONIBLE" }
-  // PR5 (correccion de Alex): "solicitar exportacion" sobre un dataset
-  // elegible nunca concede nada todavia -- 501, nunca 202/200, y el
-  // cuerpo nunca afirma que la solicitud fue aceptada, encolada o
-  // persistida (ver research/datasets/[version]/export/route.ts).
-  | { readonly autorizado: false; readonly codigoHttp: 501; readonly motivo: "EXPORTACION_NO_DISPONIBLE" }
-  | { readonly autorizado: false; readonly codigoHttp: 503; readonly motivo: "FALLO_REGISTRO_AUDITORIA" };
+  | { readonly autorizado: false; readonly codigoHttp: 404; readonly motivo: "DATASET_NO_DISPONIBLE" };
 
 interface FilaDatasetVersion {
   readonly id: string;
@@ -108,11 +95,10 @@ interface FilaDatasetVersion {
 }
 
 /**
- * Registro de auditoria -- SIEMPRE INSERT, nunca UPDATE/DELETE (append-
- * only, mismo criterio que ConsultaLog/Incremento 5). "filtrosUsados"
- * lleva solo metadatos de la decision (motivo interno, el numero
- * solicitado) -- NUNCA contenido del dataset, tokens, cookies ni
- * secretos.
+ * Registro de auditoria -- SIEMPRE INSERT, nunca UPDATE/DELETE. Deja que
+ * cualquier error de este INSERT se propague tal cual a su llamador
+ * (autorizarAccesoDatasetInvestigador), que es quien decide como
+ * traducirlo (ver FalloRegistroAuditoriaError).
  */
 async function registrarIntento(
   tx: TxAccesoInvestigador,
@@ -157,20 +143,14 @@ async function buscarDatasetVersionPorNumero(
 }
 
 /**
- * Punto de entrada principal para las rutas de investigador (PR5): dado
- * un usuarioPlataformaId YA autenticado y autorizado por rol (ver
- * requireInvestigadorRuta()), y el "numero" de DatasetVersion solicitado,
- * decide acceso y deja constancia del intento. `accion` identifica QUE
- * tipo de intento es (consulta de lectura vs. solicitud de exportacion,
- * PR5) para que la bitacora distinga ambos catalogos sin duplicar esta
- * funcion -- por defecto, una consulta de lectura simple.
- *
- * Fail-closed en DOS sentidos: (1) cualquier estado que no sea
- * exactamente PUBLICADO (inexistente, BORRADOR, RETIRADO, o cualquier
- * otra cosa) deniega con el MISMO codigo/motivo externo, nunca distingue;
- * (2) si el registro de auditoria de un acceso QUE SERIA autorizado
- * falla, el resultado se convierte en denegado -- nunca se concede
- * acceso sin dejar constancia.
+ * Punto de entrada principal para las rutas de investigador (PR5/PR6).
+ * `tx` debe venir de prisma.$transaction(...). Fail-closed en DOS
+ * sentidos: (1) cualquier estado que no sea exactamente PUBLICADO deniega
+ * con el MISMO codigo/motivo externo, nunca distingue; (2) si el registro
+ * de auditoria de un acceso QUE SERIA autorizado falla, esta funcion
+ * LANZA FalloRegistroAuditoriaError -- nunca concede acceso sin dejar
+ * constancia, y nunca intenta devolver un valor despues de un fallo real
+ * de escritura (ver cabecera del archivo).
  */
 export async function autorizarAccesoDatasetInvestigador(
   tx: TxAccesoInvestigador,
@@ -186,27 +166,21 @@ export async function autorizarAccesoDatasetInvestigador(
     // ya valida "entero positivo" antes de llegar aca) puede hacer que la
     // consulta misma lance en vez de devolver null -- se trata
     // exactamente igual que "no encontrado": fail-closed, sin distinguir
-    // de cara afuera.
+    // de cara afuera. (Si el error de lectura fue en realidad uno que
+    // aborto la transaccion de Postgres, el INSERT de auditoria que sigue
+    // fallara tambien y esta funcion lanzara FalloRegistroAuditoriaError
+    // de todas formas -- fail-closed en cascada, nunca una falsa
+    // "autorizacion".)
     fila = null;
   }
 
-  const datasetElegible = fila !== null && fila.estado === "PUBLICADO";
-
-  // PR5 (correccion de Alex): SOLICITAR_EXPORTACION nunca llega a
-  // "disponible" aunque el dataset sea elegible -- la funcionalidad de
-  // exportacion en si no existe todavia (sin modelo persistente/
-  // idempotente de estado, ver solicitudExportacion.ts).
-  const funcionalidadNoDisponible = datasetElegible && accion === ACCION_SOLICITAR_EXPORTACION;
-
-  const disponible = datasetElegible && !funcionalidadNoDisponible;
+  const disponible = fila !== null && fila.estado === "PUBLICADO";
 
   const motivoInterno: MotivoInternoAcceso = disponible
     ? "AUTORIZADO"
-    : funcionalidadNoDisponible
-      ? "NO_DISPONIBLE"
-      : fila === null
-        ? "NO_ENCONTRADO"
-        : "ESTADO_NO_PUBLICADO";
+    : fila === null
+      ? "NO_ENCONTRADO"
+      : "ESTADO_NO_PUBLICADO";
 
   try {
     await registrarIntento(tx, {
@@ -218,19 +192,12 @@ export async function autorizarAccesoDatasetInvestigador(
       exito: disponible,
     });
   } catch (err) {
-    // Fail-closed (regla explicita de Alex, PR4): si la escritura de
-    // auditoria de un intento FALLA, el acceso se deniega sin importar
-    // lo que la decision de arriba hubiera sido -- nunca se concede
-    // acceso sin poder confirmar que quedo registrado. Se registra el
-    // error via logError (sanitizado, sin volcar el error crudo a
-    // ningun dato persistido) pero no se reintenta aca -- el llamador
-    // (ruta HTTP) decide si reintentar la solicitud completa.
+    // Fail-closed: si la escritura de auditoria de un intento FALLA, se
+    // LANZA (nunca se devuelve un valor) -- ver cabecera del archivo
+    // para el porque. El llamador (la ruta HTTP, FUERA de la
+    // transaccion) traduce este error especifico a 503.
     logError("infra/investigacion/accesoInvestigador", err);
-    return { autorizado: false, codigoHttp: 503, motivo: "FALLO_REGISTRO_AUDITORIA" };
-  }
-
-  if (funcionalidadNoDisponible) {
-    return { autorizado: false, codigoHttp: 501, motivo: "EXPORTACION_NO_DISPONIBLE" };
+    throw new FalloRegistroAuditoriaError();
   }
 
   if (!disponible) {

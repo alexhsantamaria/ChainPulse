@@ -14,13 +14,27 @@
 // tenant IDs, PII, trazas ni informacion de consentimiento -- el shape de
 // respuesta es una lista cerrada y explicita (ver mas abajo), nunca un
 // spread del registro completo.
+//
+// CORRECCION PR6 (ronda de revision de solicitudExportacion.ts -- el
+// mismo limite aplica aqui porque esta ruta usa la MISMA funcion de
+// autorizacion): autorizarAccesoDatasetInvestigador() ya NO devuelve un
+// valor 503 -- LANZA FalloRegistroAuditoriaError cuando el INSERT de
+// auditoria falla (ver su propio comentario de cabecera: un INSERT
+// fallido deja la transaccion de Postgres abortada, asi que devolver un
+// valor desde dentro de ella nunca llega a buen puerto). Esta ruta
+// captura ese error especifico FUERA de prisma.$transaction(...) y
+// responde 503 explicitamente; cualquier otro error sigue siendo 500.
 import { NextResponse } from "next/server";
 import * as Sentry from "@sentry/nextjs";
 import { z } from "zod";
 import { prisma } from "@/infra/prisma/client";
 import { logError } from "@/infra/log";
 import { requireInvestigadorRuta } from "@/infra/auth/sessionPlataforma";
-import { autorizarAccesoDatasetInvestigador, ACCION_CONSULTAR_DATASET } from "@/infra/investigacion/accesoInvestigador";
+import {
+  autorizarAccesoDatasetInvestigador,
+  ACCION_CONSULTAR_DATASET,
+  FalloRegistroAuditoriaError,
+} from "@/infra/investigacion/accesoInvestigador";
 
 const RESPUESTA_DATASET_NO_DISPONIBLE = () =>
   NextResponse.json({ ok: false, error: "DATASET_NO_DISPONIBLE" }, { status: 404 });
@@ -38,9 +52,7 @@ export async function GET(_request: Request, context: { params: Promise<{ versio
   if (!parsedVersion.success) {
     // Un parametro con formato invalido (no numerico, negativo, etc.) no
     // es mas informativo que un numero que simplemente no existe --
-    // mismo 404 generico, sin tocar la base de datos ni la bitacora (Zod
-    // rechaza antes de cualquier consulta, mismo criterio que "body
-    // invalido" en el resto de rutas de PR5).
+    // mismo 404 generico, sin tocar la base de datos ni la bitacora.
     return RESPUESTA_DATASET_NO_DISPONIBLE();
   }
 
@@ -70,6 +82,9 @@ export async function GET(_request: Request, context: { params: Promise<{ versio
       },
     });
   } catch (err) {
+    if (err instanceof FalloRegistroAuditoriaError) {
+      return NextResponse.json({ ok: false, error: "FALLO_REGISTRO_AUDITORIA" }, { status: 503 });
+    }
     Sentry.captureException(err);
     logError("api/research/datasets/[version] GET", err);
     return NextResponse.json({ ok: false, error: "ERROR_INTERNO" }, { status: 500 });

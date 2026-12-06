@@ -1,29 +1,32 @@
-// Ruta API -- Incremento 6 (Investigacion), PR5: SOLICITUD de exportacion
-// de un DatasetVersion para el actor INVESTIGADOR.
+// Ruta API -- Incremento 6 (Investigacion), PR6: SOLICITUD PERSISTENTE de
+// exportacion de un DatasetVersion para el actor INVESTIGADOR, usando
+// SolicitudExportacionInvestigador (PR5b) via solicitarExportacion
+// Investigador() (src/infra/investigacion/solicitudExportacion.ts).
 //
-// ALCANCE DELIBERADAMENTE LIMITADO (instruccion explicita de Alex, PR5,
-// corregida en una segunda ronda): esta ruta valida sesion+rol, origen,
-// body (../../../../../domain/investigacion/solicitudExportacion.ts) y
-// confirma que el dataset es elegible (PUBLICADO) -- pero mientras no
-// exista un modelo Prisma persistente/idempotente para el ESTADO de una
-// solicitud de exportacion (confirmado por auditoria antes de PR5 -- ver
-// el comentario de cabecera de solicitudExportacion.ts), esta ruta NUNCA
-// responde 202/200 ni afirma que la solicitud fue aceptada, encolada o
-// persistida. Un dataset elegible para EXPORTACION siempre responde
-// 501 Not Implemented con un cuerpo cerrado y estable
-// ({ok:false, error:"EXPORTACION_NO_DISPONIBLE"}) -- autorizarAcceso-
-// DatasetInvestigador() (PR4/PR5) nunca devuelve `autorizado:true` para
-// accion=ACCION_SOLICITAR_EXPORTACION (ver su propio comentario de
-// cabecera), asi que esta ruta jamas construye una respuesta de exito a
-// partir de esa rama; se deja un `if` defensivo mas abajo que, aun en
-// ese caso logicamente inalcanzable, sigue respondiendo 501 y nunca
-// 200/202. NO crea jobs, NO guarda estado en memoria, NO genera URLs
-// firmadas, NO llama a R2. Se deja constancia de CADA intento (exito o
-// rechazo, incluido NO_DISPONIBLE) en BitacoraAccesoInvestigador
-// (accion=SOLICITAR_EXPORTACION, misma funcion fail-closed que el GET de
-// ../route.ts) -- nunca con el "proposito" completo ni otro contenido
-// del body (registrarIntento(), en accesoInvestigador.ts, nunca recibio
-// esos campos para empezar).
+// No genera archivo, no crea URL firmada, no llama a R2. El estado
+// creado es SIEMPRE PENDIENTE. 202 significa "solicitud registrada",
+// nunca "archivo listo".
+//
+// CORRECCION (ronda de revision -- limite real de transaccion de
+// Postgres): solicitarExportacionInvestigador() puede LANZAR dos errores
+// de dominio especificos que esta ruta debe reconocer FUERA de
+// prisma.$transaction(...):
+//
+// (1) FalloRegistroAuditoriaError (accesoInvestigador.ts) -- el INSERT de
+//     auditoria fallo dentro de la transaccion; se traduce a 503
+//     FALLO_REGISTRO_AUDITORIA.
+// (2) ReintentarSolicitudExportacionError (solicitudExportacion.ts) -- el
+//     INSERT de la solicitud choco con una restriccion unica (P2002); la
+//     transaccion que lo produjo ya hizo ROLLBACK completo (no se puede
+//     releer con ese mismo `tx`, ver cabecera de solicitudExportacion.ts).
+//     Esta ruta abre una transaccion NUEVA y reintenta la operacion
+//     completa EXACTAMENTE UNA VEZ -- para ese segundo intento, la fila
+//     que gano la carrera ya esta comiteada, asi que los chequeos
+//     iniciales (idempotencia, luego "activa existente") la resuelven
+//     deterministicamente. NUNCA hay un tercer intento: cualquier error
+//     del segundo intento (incluido otro P2002, teoricamente posible con
+//     3+ peticiones concurrentes) se trata como fallo inesperado (500) o,
+//     si es FalloRegistroAuditoriaError, como 503 -- nunca un bucle.
 import { NextResponse } from "next/server";
 import * as Sentry from "@sentry/nextjs";
 import { z } from "zod";
@@ -31,22 +34,26 @@ import { prisma } from "@/infra/prisma/client";
 import { logError } from "@/infra/log";
 import { requireInvestigadorRuta } from "@/infra/auth/sessionPlataforma";
 import { validarSolicitudEscrituraPlataforma } from "@/infra/auth/seguridadPlataforma";
-import { autorizarAccesoDatasetInvestigador, ACCION_SOLICITAR_EXPORTACION } from "@/infra/investigacion/accesoInvestigador";
 import { solicitudExportacionSchema } from "@/domain/investigacion/solicitudExportacion";
+import { validarClaveIdempotencia } from "@/domain/investigacion/idempotencia";
+import { FalloRegistroAuditoriaError } from "@/infra/investigacion/accesoInvestigador";
+import {
+  solicitarExportacionInvestigador,
+  ReintentarSolicitudExportacionError,
+  type ResultadoSolicitudExportacion,
+} from "@/infra/investigacion/solicitudExportacion";
 
 const versionParamSchema = z.coerce.number().int().positive();
 
 const MAX_BODY_BYTES = 10_000;
 
+const RESPUESTA_FALLO_AUDITORIA = () =>
+  NextResponse.json({ ok: false, error: "FALLO_REGISTRO_AUDITORIA" }, { status: 503 });
+
 export async function POST(request: Request, context: { params: Promise<{ version: string }> }) {
-  // El investigador llega con la MISMA cookie de sesion de plataforma
-  // que Curador/Administrador -- misma proteccion de origen/content-type
-  // que el resto de rutas de escritura de /plataforma (ninguna fuente de
-  // verdad nueva para esto).
   const rechazoOrigen = validarSolicitudEscrituraPlataforma(request);
   if (rechazoOrigen) return rechazoOrigen;
 
-  // Capa 1: sesion + rol.
   const sesion = await requireInvestigadorRuta();
   if ("respuesta" in sesion) return sesion.respuesta;
 
@@ -54,6 +61,11 @@ export async function POST(request: Request, context: { params: Promise<{ versio
   const parsedVersion = versionParamSchema.safeParse(version);
   if (!parsedVersion.success) {
     return NextResponse.json({ ok: false, error: "DATASET_NO_DISPONIBLE" }, { status: 404 });
+  }
+
+  const validacionClave = validarClaveIdempotencia(request.headers.get("idempotency-key"));
+  if (!validacionClave.valida) {
+    return NextResponse.json({ ok: false, error: "IDEMPOTENCY_KEY_INVALIDA" }, { status: 400 });
   }
 
   const rawBody = await request.text().catch(() => "");
@@ -71,29 +83,61 @@ export async function POST(request: Request, context: { params: Promise<{ versio
     return NextResponse.json({ ok: false, error: "CUERPO_INVALIDO" }, { status: 400 });
   }
 
-  try {
-    // Capa 2: elegibilidad del dataset + bitacora -- MISMA funcion que el
-    // GET, con `accion` distinto para que la bitacora distinga "consulto
-    // el dataset" de "solicito exportarlo" sin duplicar la logica de
-    // autorizacion/auditoria/fail-closed.
-    const resultado = await prisma.$transaction((tx: unknown) =>
-      autorizarAccesoDatasetInvestigador(tx, sesion.sesion.usuarioId, parsedVersion.data, ACCION_SOLICITAR_EXPORTACION),
-    );
+  const parametrosSolicitud = {
+    usuarioPlataformaId: sesion.sesion.usuarioId,
+    numeroSolicitado: parsedVersion.data,
+    formato: parsedBody.data.formato,
+    proposito: parsedBody.data.proposito,
+    claveIdempotencia: validacionClave.clave,
+  };
 
-    if (!resultado.autorizado) {
-      // Cubre, con el MISMO patron fail-closed que el GET: dataset no
-      // disponible (404), fallo de bitacora (503) y, el caso nuevo de
-      // esta correccion, dataset elegible pero funcionalidad de
-      // exportacion no disponible (501, motivo="EXPORTACION_NO_DISPONIBLE").
+  const ejecutarIntento = () =>
+    prisma.$transaction((tx: unknown) => solicitarExportacionInvestigador(tx, parametrosSolicitud));
+
+  try {
+    let resultado: ResultadoSolicitudExportacion;
+
+    try {
+      resultado = await ejecutarIntento();
+    } catch (primerError) {
+      if (primerError instanceof FalloRegistroAuditoriaError) {
+        return RESPUESTA_FALLO_AUDITORIA();
+      }
+      if (!(primerError instanceof ReintentarSolicitudExportacionError)) {
+        throw primerError;
+      }
+      // Reintento UNICO en una transaccion nueva -- ver cabecera del
+      // archivo. Cualquier error de ESTE segundo intento (incluida otra
+      // ReintentarSolicitudExportacionError) se propaga tal cual: nunca
+      // hay un tercer intento.
+      try {
+        resultado = await ejecutarIntento();
+      } catch (segundoError) {
+        if (segundoError instanceof FalloRegistroAuditoriaError) {
+          return RESPUESTA_FALLO_AUDITORIA();
+        }
+        throw segundoError;
+      }
+    }
+
+    if (!resultado.ok) {
       return NextResponse.json({ ok: false, error: resultado.motivo }, { status: resultado.codigoHttp });
     }
 
-    // Defensivo, logicamente inalcanzable hoy: autorizarAccesoDataset-
-    // Investigador() nunca devuelve autorizado:true para
-    // accion=ACCION_SOLICITAR_EXPORTACION (ver su cabecera). Si eso
-    // cambiara sin que esta ruta se actualizara, preferimos fallar aca --
-    // NUNCA construir una respuesta 200/202 de exito por accidente.
-    return NextResponse.json({ ok: false, error: "EXPORTACION_NO_DISPONIBLE" }, { status: 501 });
+    // Respuesta cerrada: id publico, estado, formato y createdAt --
+    // NUNCA objetoStorageKey, manifiesto, error interno, secretos ni URL.
+    return NextResponse.json(
+      {
+        ok: true,
+        solicitud: {
+          id: resultado.solicitud.id,
+          estado: resultado.solicitud.estado,
+          formato: resultado.solicitud.formato,
+          createdAt: resultado.solicitud.createdAt,
+        },
+      },
+      { status: resultado.creada ? 202 : 200 },
+    );
   } catch (err) {
     Sentry.captureException(err);
     logError("api/research/datasets/[version]/export POST", err);
