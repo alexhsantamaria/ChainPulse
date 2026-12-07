@@ -68,6 +68,32 @@
 //       -- solo diagnostica (verifica rol + destino + datos, no inserta nada)
 //   ... --ejecutar
 //       -- inserta la cuenta real
+//   (APROVISIONAR_ROL tambien acepta INVESTIGADOR, igual confirmacion doble)
+//
+// Ampliacion (Incremento 6, PR10, Alex): ROLES_VALIDOS ahora incluye
+// tambien INVESTIGADOR (enum RolUsuarioPlataforma ya lo define desde
+// PR1-PR8 -- ningun cambio de schema/migracion). CURADOR_METODOLOGICO y
+// ADMINISTRADOR_PLATAFORMA quedan exactamente igual que antes: misma
+// doble confirmacion de rol, misma DATABASE_URL_PLATAFORMA_ADMIN, mismo
+// ENTORNO_PRUEBA_CONFIRMADO, misma AUTORIZO_RF19_APROVISIONAR_USUARIO_
+// PLATAFORMA="si", misma contraseña temporal obligatoria nunca impresa,
+// y MFA se deja igual de deshabilitado al crear la cuenta (el
+// investigador enrola en su primer login real, identico a los otros dos
+// roles -- src/app/api/plataforma/mfa/enrolar no distingue por rol). No
+// se crea ningun endpoint publico de registro ni se toca ninguna
+// funcion SECURITY DEFINER ni ningun permiso de Postgres: este script
+// sigue siendo, como siempre, la UNICA forma de crear una cuenta de
+// plataforma, para los tres roles.
+//
+// Validacion de entrada extraida a validarEntradaAprovisionamiento()
+// (funcion pura, exportada) y guard VITEST al final del archivo (mismo
+// patron que scripts/rf19/restablecer-mfa-plataforma-mantenimiento.ts)
+// para que scripts/rf19/__tests__/aprovisionar-usuario-plataforma.test.ts
+// pueda cubrir los tres roles validos y los casos invalidos/mismatch sin
+// invocar main() (que exige variables de entorno reales, confirmacion
+// de destino y una conexion Postgres real -- fuera de alcance de una
+// prueba unitaria). main() imprime EXACTAMENTE los mismos mensajes que
+// antes; solo cambia donde vive la decision.
 import "../_cargarEnv";
 import { etiquetaSegura } from "../../src/infra/auth/etiquetaErrorSegura";
 
@@ -77,7 +103,46 @@ const ROL_CONFIRMACION = process.env.APROVISIONAR_ROL_CONFIRMACION ?? "";
 const PASSWORD_TEMPORAL = process.env.APROVISIONAR_PASSWORD_TEMPORAL ?? "";
 const DATABASE_URL_ADMIN = process.env.DATABASE_URL_PLATAFORMA_ADMIN;
 
-const ROLES_VALIDOS = new Set(["CURADOR_METODOLOGICO", "ADMINISTRADOR_PLATAFORMA"]);
+export const ROLES_VALIDOS = new Set(["CURADOR_METODOLOGICO", "ADMINISTRADOR_PLATAFORMA", "INVESTIGADOR"]);
+
+// Motivos cerrados de rechazo de entrada (PR10). Ver nota de cabecera:
+// extraidos a un tipo + una funcion PURA para que las pruebas
+// focalizadas cubran los tres roles validos y los casos invalidos/
+// mismatch sin invocar main().
+export type MotivoRechazoEntradaAprovisionamiento =
+  | "EMAIL_FALTANTE"
+  | "ROL_INVALIDO"
+  | "ROL_CONFIRMACION_FALTANTE"
+  | "ROL_MISMATCH"
+  | "PASSWORD_TEMPORAL_FALTANTE"
+  | "DATABASE_URL_ADMIN_FALTANTE";
+
+export interface EntradaAprovisionamiento {
+  email: string;
+  rol: string;
+  rolConfirmacion: string;
+  passwordTemporal: string;
+  databaseUrlAdmin: string | undefined;
+}
+
+export function validarEntradaAprovisionamiento(
+  entrada: EntradaAprovisionamiento,
+): { ok: true } | { ok: false; motivo: MotivoRechazoEntradaAprovisionamiento } {
+  if (!entrada.email) return { ok: false, motivo: "EMAIL_FALTANTE" };
+  if (!ROLES_VALIDOS.has(entrada.rol)) return { ok: false, motivo: "ROL_INVALIDO" };
+  // Doble confirmacion del ROL (mismo criterio que RESTABLECER_MFA_EMAIL/
+  // _CONFIRMACION): un typo en APROVISIONAR_ROL que por casualidad cayera
+  // igual en ROLES_VALIDOS (p. ej. pegar el rol equivocado de otra
+  // cuenta) otorgaria el rol incorrecto sin que nada lo detecte -- exigir
+  // que una SEGUNDA variable independiente repita el mismo valor
+  // caracter por caracter aborta ante esa clase de error en vez de
+  // arriesgar un alta con el rol equivocado.
+  if (!entrada.rolConfirmacion) return { ok: false, motivo: "ROL_CONFIRMACION_FALTANTE" };
+  if (entrada.rol !== entrada.rolConfirmacion) return { ok: false, motivo: "ROL_MISMATCH" };
+  if (!entrada.passwordTemporal) return { ok: false, motivo: "PASSWORD_TEMPORAL_FALTANTE" };
+  if (!entrada.databaseUrlAdmin) return { ok: false, motivo: "DATABASE_URL_ADMIN_FALTANTE" };
+  return { ok: true };
+}
 
 function exigirSegundaAutorizacion(): void {
   if (process.env.AUTORIZO_RF19_APROVISIONAR_USUARIO_PLATAFORMA !== "si") {
@@ -88,42 +153,36 @@ function exigirSegundaAutorizacion(): void {
 async function main() {
   const ejecutar = process.argv.includes("--ejecutar");
 
-  if (!EMAIL) {
-    console.error("APROVISIONAR_EMAIL es obligatoria -- abortado antes de conectarse a nada.");
+  const veredictoEntrada = validarEntradaAprovisionamiento({
+    email: EMAIL,
+    rol: ROL,
+    rolConfirmacion: ROL_CONFIRMACION,
+    passwordTemporal: PASSWORD_TEMPORAL,
+    databaseUrlAdmin: DATABASE_URL_ADMIN,
+  });
+  if (!veredictoEntrada.ok) {
+    const mensajesPorMotivo: Record<MotivoRechazoEntradaAprovisionamiento, string> = {
+      EMAIL_FALTANTE: "APROVISIONAR_EMAIL es obligatoria -- abortado antes de conectarse a nada.",
+      ROL_INVALIDO: `APROVISIONAR_ROL debe ser exactamente "CURADOR_METODOLOGICO", "ADMINISTRADOR_PLATAFORMA" o "INVESTIGADOR" (recibido: "${ROL}") -- abortado antes de conectarse a nada.`,
+      ROL_CONFIRMACION_FALTANTE:
+        "APROVISIONAR_ROL_CONFIRMACION es obligatoria (debe repetir APROVISIONAR_ROL exactamente) -- abortado antes de conectarse a nada.",
+      ROL_MISMATCH: "APROVISIONAR_ROL y APROVISIONAR_ROL_CONFIRMACION no coinciden -- abortado antes de conectarse a nada.",
+      PASSWORD_TEMPORAL_FALTANTE:
+        "APROVISIONAR_PASSWORD_TEMPORAL es obligatoria -- este script ya NO genera ni imprime ninguna contraseña. Proveela mediante una variable de entorno cargada desde un gestor de secretos o una entrada oculta, nunca pegada en la terminal visible ni en un argumento de linea de comandos. Abortado antes de conectarse a nada.",
+      DATABASE_URL_ADMIN_FALTANTE:
+        "DATABASE_URL_PLATAFORMA_ADMIN es obligatoria (credencial neondb_owner -- chainpulse_app no tiene ningun privilegio sobre usuarios_plataforma, §4.2) -- abortado antes de conectarse a nada.",
+    };
+    console.error(mensajesPorMotivo[veredictoEntrada.motivo]);
     process.exitCode = 1;
     return;
   }
-  if (!ROLES_VALIDOS.has(ROL)) {
-    console.error(
-      `APROVISIONAR_ROL debe ser exactamente "CURADOR_METODOLOGICO" o "ADMINISTRADOR_PLATAFORMA" (recibido: "${ROL}") -- abortado antes de conectarse a nada.`,
-    );
-    process.exitCode = 1;
-    return;
-  }
-  // Doble confirmacion del ROL (mismo criterio que RESTABLECER_MFA_EMAIL/
-  // _CONFIRMACION): un typo en APROVISIONAR_ROL que por casualidad cayera
-  // igual en ROLES_VALIDOS (p. ej. pegar el rol equivocado de otra
-  // cuenta) otorgaria el rol incorrecto sin que nada lo detecte -- exigir
-  // que una SEGUNDA variable independiente repita el mismo valor
-  // caracter por caracter aborta ante esa clase de error en vez de
-  // arriesgar un alta con el rol equivocado.
-  if (!ROL_CONFIRMACION) {
-    console.error("APROVISIONAR_ROL_CONFIRMACION es obligatoria (debe repetir APROVISIONAR_ROL exactamente) -- abortado antes de conectarse a nada.");
-    process.exitCode = 1;
-    return;
-  }
-  if (ROL !== ROL_CONFIRMACION) {
-    console.error("APROVISIONAR_ROL y APROVISIONAR_ROL_CONFIRMACION no coinciden -- abortado antes de conectarse a nada.");
-    process.exitCode = 1;
-    return;
-  }
-  if (!PASSWORD_TEMPORAL) {
-    console.error(
-      "APROVISIONAR_PASSWORD_TEMPORAL es obligatoria -- este script ya NO genera ni imprime ninguna contraseña. Proveela mediante una variable de entorno cargada desde un gestor de secretos o una entrada oculta, nunca pegada en la terminal visible ni en un argumento de linea de comandos. Abortado antes de conectarse a nada.",
-    );
-    process.exitCode = 1;
-    return;
-  }
+  // Angostamiento de tipo (TS2345): validarEntradaAprovisionamiento() ya
+  // exigio arriba que DATABASE_URL_ADMIN no sea undefined, pero esa
+  // informacion no cruza el limite de la funcion pura -- TypeScript no
+  // puede inferirlo del veredicto. Esta comprobacion es inalcanzable en
+  // la practica; existe solo para angostar el tipo a `string` para el
+  // resto de main() (mismo criterio defensivo que ya usa este archivo
+  // mas abajo con "no deberia ser posible... pero nunca se asume").
   if (!DATABASE_URL_ADMIN) {
     console.error(
       "DATABASE_URL_PLATAFORMA_ADMIN es obligatoria (credencial neondb_owner -- chainpulse_app no tiene ningun privilegio sobre usuarios_plataforma, §4.2) -- abortado antes de conectarse a nada.",
@@ -233,7 +292,19 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  console.error(`Error inesperado -- ${etiquetaSegura(err)}. No se registró el detalle crudo del error (nunca incluye la contraseña temporal).`);
-  process.exit(1);
-});
+// Guard (PR10, mismo patron que restablecer-mfa-plataforma-mantenimiento.ts):
+// este archivo ahora exporta validarEntradaAprovisionamiento() para las
+// pruebas focalizadas (scripts/rf19/__tests__/), y un import de ES
+// modules ejecuta el cuerpo del modulo entero -- sin este guard, cada
+// prueba dispararia main() de verdad (pediria variables de entorno
+// inexistentes en la corrida de pruebas y dejaria process.exitCode en
+// 1, aunque todas las pruebas pasen). Vitest define
+// process.env.VITEST="true" automaticamente; fuera de pruebas
+// (invocacion real con `npx tsx`) esa variable nunca existe, asi que el
+// comportamiento de produccion de este script no cambia en nada.
+if (process.env.VITEST !== "true") {
+  main().catch((err) => {
+    console.error(`Error inesperado -- ${etiquetaSegura(err)}. No se registró el detalle crudo del error (nunca incluye la contraseña temporal).`);
+    process.exit(1);
+  });
+}

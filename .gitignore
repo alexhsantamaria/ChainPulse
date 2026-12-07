@@ -17,3 +17,11 @@ coverage
 # Los resultados aprobados se copian a mano a una ubicacion documental
 # explicitamente autorizada; este directorio nunca se commitea.
 scripts/perf/resultados/
+
+# Arnes de aceptacion operativa del INVESTIGADOR (Incremento 6, PR10):
+# archivo de estado LOCAL (fuera de la base de datos) que hace idempotente
+# la reutilizacion de una DatasetVersion de fixture entre corridas de
+# scripts/investigacion/dataset-sintetico-aceptacion.ts. Nunca debe
+# commitearse (es especifico de cada destino/maquina de quien ejecuta el
+# runbook).
+scripts/investigacion/.estado-dataset-sintetico-aceptacion.json

@@ -62,7 +62,7 @@ export interface ResultadoMantenimientoExportacion {
 export async function invalidarExportacionesPorDatasetRetirado(
   tx: TxMantenimientoExportacion,
   almacenamiento: ClienteAlmacenamientoExportacion,
-  opciones: { readonly ahora?: () => Date; readonly batchSize?: number } = {},
+  opciones: { readonly ahora?: () => Date; readonly batchSize?: number; readonly datasetVersionId?: string } = {},
 ): Promise<ResultadoMantenimientoExportacion> {
   const ahoraFn = opciones.ahora ?? (() => new Date());
   const batchSize = opciones.batchSize ?? 50;
@@ -72,6 +72,15 @@ export async function invalidarExportacionesPorDatasetRetirado(
       where: {
         datasetVersion: { estado: "RETIRADO" },
         estado: { in: ["PENDIENTE", "PROCESANDO", "COMPLETADA"] },
+        // CORRECCION (ronda de revision de Alex, 2026-12-07, arnes de
+        // aceptacion PR10): `datasetVersionId` opcional acota el barrido a
+        // UNA sola DatasetVersion -- omitido (como en todo llamador de
+        // produccion, ver api/internal/jobs/run/route.ts), el barrido sigue
+        // siendo GLOBAL exactamente como antes (retrocompatible, ningun
+        // comportamiento existente cambia). Pensado para el arnes de
+        // aceptacion sintetica, que NUNCA debe poder tocar la solicitud de
+        // otro dataset retirado ajeno en un entorno con mas de uno.
+        ...(opciones.datasetVersionId ? { datasetVersionId: opciones.datasetVersionId } : {}),
       },
       select: { id: true, estado: true, objetoStorageKey: true },
       take: batchSize,
@@ -219,12 +228,20 @@ export async function reencolarExportacionesConLeaseVencido(
 export async function limpiarObjetosExportacionCancelada(
   tx: TxMantenimientoExportacion,
   almacenamiento: ClienteAlmacenamientoExportacion,
-  opciones: { readonly batchSize?: number } = {},
+  opciones: { readonly batchSize?: number; readonly datasetVersionId?: string } = {},
 ): Promise<ResultadoMantenimientoExportacion> {
   const batchSize = opciones.batchSize ?? 50;
 
+  // CORRECCION (ronda de revision de Alex, 2026-12-07, arnes de aceptacion
+  // PR10): `datasetVersionId` opcional, mismo criterio que en
+  // invalidarExportacionesPorDatasetRetirado -- omitido, el barrido sigue
+  // siendo GLOBAL exactamente como antes.
   const candidatas: { id: string; objetoStorageKey: string }[] = await tx.solicitudExportacionInvestigador.findMany({
-    where: { estado: "CANCELADA", objetoStorageKey: { not: null } },
+    where: {
+      estado: "CANCELADA",
+      objetoStorageKey: { not: null },
+      ...(opciones.datasetVersionId ? { datasetVersionId: opciones.datasetVersionId } : {}),
+    },
     select: { id: true, objetoStorageKey: true },
     take: batchSize,
   });

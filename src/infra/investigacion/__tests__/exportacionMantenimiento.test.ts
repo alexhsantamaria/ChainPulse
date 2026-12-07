@@ -62,6 +62,10 @@ interface FilaFalsa {
   // para las pruebas nuevas de reencolarExportacionesConLeaseVencido() (el
   // lease de PROCESANDO).
   iniciadoEn?: Date | null;
+  // CORRECCION (tercera ronda de revision de Alex, 2026-12-07): necesario
+  // para las pruebas nuevas de acotamiento por datasetVersionId (Bloqueo
+  // 1) -- ver findMany mas abajo.
+  datasetVersionId?: string;
 }
 
 function coincideCondicion(condicion: unknown, valorActual: unknown): boolean {
@@ -92,7 +96,26 @@ function crearTxFalso(filasIniciales: FilaFalsa[]) {
       // codigo bajo prueba capturo en `candidatas` puede quedar
       // desactualizado respecto del Map si otra "transaccion" muta
       // `filas` entre el findMany y el updateMany posterior).
-      findMany: async ({ take }: { take: number }) => [...filas.values()].map((f) => ({ ...f })).slice(0, take),
+      // CORRECCION (tercera ronda de revision de Alex, 2026-12-07, Bloqueo
+      // 1): el unico campo del WHERE real que este tx falso ahora aplica
+      // de verdad es datasetVersionId (acotamiento nuevo, ver
+      // dataset-sintetico-aceptacion.ts / exportacionMantenimiento.ts) --
+      // el resto de condiciones (estado, objetoStorageKey, iniciadoEn,
+      // expiraEn, datasetVersion.estado...) sigue siendo responsabilidad
+      // de quien construye `filasIniciales`, igual criterio ya
+      // documentado arriba ("simplificacion deliberada"). Omitir
+      // datasetVersionId en el WHERE (como hace todo llamador de
+      // produccion existente, ver api/internal/jobs/run/route.ts) deja
+      // este findMany exactamente como antes -- ningun test existente se
+      // ve afectado.
+      findMany: async ({ where, take }: { where?: Record<string, unknown>; take: number }) => {
+        let candidatas = [...filas.values()];
+        if (where && typeof where.datasetVersionId === "string") {
+          const esperado = where.datasetVersionId;
+          candidatas = candidatas.filter((f) => f.datasetVersionId === esperado);
+        }
+        return candidatas.map((f) => ({ ...f })).slice(0, take);
+      },
       updateMany: async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
         const fila = filas.get(where.id as string);
         if (!fila) return { count: 0 };
@@ -197,6 +220,49 @@ describe("invalidarExportacionesPorDatasetRetirado", () => {
     // La fila quedo tal cual la dejo la carrera ganadora -- esta funcion
     // nunca la toco ni la sobrescribio.
     expect(filas.get("p1")?.estado).toBe("CANCELADA");
+  });
+
+  // CORRECCION (tercera ronda de revision de Alex, 2026-12-07, Bloqueo 1):
+  // acotamiento opcional por datasetVersionId -- el arnes de aceptacion
+  // sintetica (dataset-sintetico-aceptacion.ts) SIEMPRE lo pasa; un
+  // llamador de produccion que lo omite (api/internal/jobs/run/route.ts)
+  // sigue viendo el barrido GLOBAL de siempre (ver pruebas de arriba, que
+  // nunca pasan esta opcion y siguen pasando sin cambios).
+  describe("acotamiento por datasetVersionId (Bloqueo 1, correccion 2026-12-07)", () => {
+    it("con dos DatasetVersion RETIRADAS, acotar por datasetVersionId invalida SOLO las solicitudes del dataset indicado -- las de la otra quedan intactas", async () => {
+      const almacenamiento = new ClienteAlmacenamientoExportacionMemoria();
+      const { tx, filas } = crearTxFalso([
+        { id: "fixture-1", estado: "PENDIENTE", objetoStorageKey: null, datasetVersionId: "ds-fixture" },
+        { id: "ajena-1", estado: "PENDIENTE", objetoStorageKey: null, datasetVersionId: "ds-ajena-retirada" },
+      ]);
+      const ahora = new Date("2026-12-07T12:00:00.000Z");
+
+      const resultado = await invalidarExportacionesPorDatasetRetirado(tx, almacenamiento, {
+        ahora: () => ahora,
+        datasetVersionId: "ds-fixture",
+      });
+
+      expect(resultado).toEqual({ procesadas: 1 });
+      expect(filas.get("fixture-1")).toMatchObject({ estado: "CANCELADA", motivoCancelacion: "DATASET_RETIRADO" });
+      // La solicitud de la OTRA DatasetVersion retirada -- tambien
+      // elegible por el WHERE real sin acotar -- queda EXACTAMENTE como
+      // estaba: ni su estado ni nada mas cambio.
+      expect(filas.get("ajena-1")).toMatchObject({ estado: "PENDIENTE", objetoStorageKey: null });
+    });
+
+    it("sin datasetVersionId (como todo llamador de produccion existente), el barrido sigue siendo GLOBAL -- invalida ambas", async () => {
+      const almacenamiento = new ClienteAlmacenamientoExportacionMemoria();
+      const { tx, filas } = crearTxFalso([
+        { id: "fixture-1", estado: "PENDIENTE", objetoStorageKey: null, datasetVersionId: "ds-fixture" },
+        { id: "ajena-1", estado: "PENDIENTE", objetoStorageKey: null, datasetVersionId: "ds-ajena-retirada" },
+      ]);
+
+      const resultado = await invalidarExportacionesPorDatasetRetirado(tx, almacenamiento);
+
+      expect(resultado).toEqual({ procesadas: 2 });
+      expect(filas.get("fixture-1")?.estado).toBe("CANCELADA");
+      expect(filas.get("ajena-1")?.estado).toBe("CANCELADA");
+    });
   });
 });
 
@@ -310,6 +376,32 @@ describe("limpiarObjetosExportacionCancelada", () => {
 
     expect(resultado).toEqual({ procesadas: 0 });
     expect(filas.get("c1")?.objetoStorageKey).toBeNull();
+  });
+
+  // CORRECCION (tercera ronda de revision de Alex, 2026-12-07, Bloqueo 1):
+  // mismo acotamiento opcional que invalidarExportacionesPorDatasetRetirado.
+  describe("acotamiento por datasetVersionId (Bloqueo 1, correccion 2026-12-07)", () => {
+    it("solicitudes CANCELADA de OTRO dataset (ajenas) nunca se purgan cuando se acota por datasetVersionId", async () => {
+      const almacenamiento = new ClienteAlmacenamientoExportacionMemoria();
+      const claveFixture = "research/exports/dsfixture/sol1.csv";
+      const claveAjena = "research/exports/dsajeno/sol2.csv";
+      await almacenamiento.subir(claveFixture, Buffer.from("x"), "text/csv; charset=utf-8");
+      await almacenamiento.subir(claveAjena, Buffer.from("x"), "text/csv; charset=utf-8");
+      const { tx, filas } = crearTxFalso([
+        { id: "fixture-1", estado: "CANCELADA", objetoStorageKey: claveFixture, datasetVersionId: "ds-fixture" },
+        { id: "ajena-1", estado: "CANCELADA", objetoStorageKey: claveAjena, datasetVersionId: "ds-ajeno" },
+      ]);
+
+      const resultado = await limpiarObjetosExportacionCancelada(tx, almacenamiento, { datasetVersionId: "ds-fixture" });
+
+      expect(resultado).toEqual({ procesadas: 1 });
+      expect(filas.get("fixture-1")?.objetoStorageKey).toBeNull();
+      expect(await almacenamiento.existe(claveFixture)).toBe(false);
+      // La solicitud CANCELADA ajena -- tambien elegible por el WHERE
+      // real sin acotar -- conserva su objeto y su referencia intactos.
+      expect(filas.get("ajena-1")?.objetoStorageKey).toBe(claveAjena);
+      expect(await almacenamiento.existe(claveAjena)).toBe(true);
+    });
   });
 });
 
