@@ -9,6 +9,37 @@ import { PgBoss } from "pg-boss";
 import { logError } from "../log";
 import { normalizarSslPostgres } from "../prisma/normalizarSsl";
 
+const MENSAJE_PGBOSS_REQUIERE_MIGRACIONES = "pg-boss database requires migrations";
+
+/**
+ * Traduce el error "pg-boss database requires migrations" (lanzado por
+ * Contractor.check() -- node_modules/pg-boss/dist/contractor.js -- cuando
+ * "pgboss".version no coincide con la version esperada, incluido el caso
+ * version vacia que deja una rama Neon schema-only) en un error accionable
+ * que senala el runbook, preservando la causa original via `cause`.
+ * Bloqueo 1 de la aceptacion operativa del Investigador, 2026-12-11.
+ *
+ * Cualquier OTRO error de start() (p.ej. no se pudo conectar) se devuelve
+ * SIN TOCAR -- misma instancia, mismo mensaje -- este cambio nunca oculta
+ * ni reinterpreta un fallo real de conexion/arranque.
+ */
+export function traducirErrorStartPgBoss(err: unknown): Error {
+  const mensaje = err instanceof Error ? err.message : String(err);
+  if (mensaje.includes(MENSAJE_PGBOSS_REQUIERE_MIGRACIONES)) {
+    return new Error(
+      'El schema "pgboss" esta en un estado inconsistente (version vacia o desactualizada) -- ' +
+        "boss.start() en modo runtime (createSchema:false, migrate:false) nunca repara esto por si solo " +
+        "(demostrado empiricamente, ver el diseno del 2026-12-11). Ver el runbook: " +
+        "docs/engineering/runbook-pgboss-rama-neon-desechable.md -- la reparacion (destructiva, DROP SCHEMA " +
+        "... CASCADE) vive a proposito en scripts/reconstruirPgBoss.ts, SOLO para una rama Neon desechable, " +
+        "nunca para produccion.",
+      { cause: err },
+    );
+  }
+  return err instanceof Error ? err : new Error(mensaje);
+}
+
+
 const globalForBoss = globalThis as unknown as { pgBoss?: PgBoss };
 
 /**
@@ -67,9 +98,15 @@ export async function obtenerBoss(): Promise<PgBoss> {
   }
   const boss = globalForBoss.pgBoss;
   // Un fallo real de start() (p.ej. no puede conectar en absoluto) sigue
-  // propagandose tal cual -- este cambio no agrega ningun try/catch aca,
-  // nunca oculta un fallo de inicializacion.
-  await boss.start(); // idempotente: si ya esta iniciada, no repite trabajo contra la base.
+  // propagandose tal cual -- traducirErrorStartPgBoss() solo reescribe el
+  // mensaje cuando es especificamente "pg-boss database requires
+  // migrations" (bloqueo 1, 2026-12-11), para cualquier otro error
+  // devuelve la misma instancia sin modificarla.
+  try {
+    await boss.start(); // idempotente: si ya esta iniciada, no repite trabajo contra la base.
+  } catch (err) {
+    throw traducirErrorStartPgBoss(err);
+  }
   return boss;
 }
 
