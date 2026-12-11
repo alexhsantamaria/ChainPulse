@@ -19,6 +19,7 @@
     "seed:cuestionario-v2": "tsx prisma/seedCuestionarioV2.ts",
     "seed:definiciones-kpi": "tsx prisma/seedDefinicionesKpi.ts",
     "jobs:bootstrap": "tsx scripts/bootstrapPgBoss.ts",
+    "jobs:reconstruct": "tsx scripts/reconstruirPgBoss.ts",
     "jobs:drenar-importaciones-csv": "tsx scripts/drenarColaImportacionCsv.ts",
     "jobs:destrabar-importacion": "tsx scripts/desbloquearImportacion.ts",
     "jobs:reparar-job-atascado": "tsx scripts/repararJobAtascado.ts",

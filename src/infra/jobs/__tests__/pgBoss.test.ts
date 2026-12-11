@@ -118,4 +118,33 @@ describe("obtenerBoss", () => {
 
     await expect(obtenerBoss()).rejects.toThrow("no se pudo conectar");
   });
+
+  it("traduce 'pg-boss database requires migrations' en un error accionable que senala el runbook, preservando la causa original", async () => {
+    const errorOriginal = new Error("pg-boss database requires migrations");
+    PgBossConstructorMock.mockImplementationOnce((opciones: unknown) => {
+      const instancia = new PgBossFalso(opciones);
+      instancia.start = vi.fn().mockRejectedValue(errorOriginal);
+      return instancia;
+    });
+    const { obtenerBoss } = await import("../pgBoss");
+
+    await expect(obtenerBoss()).rejects.toThrow("runbook-pgboss-rama-neon-desechable.md");
+    try {
+      await obtenerBoss();
+      throw new Error("no deberia llegar aca -- obtenerBoss() debia rechazar");
+    } catch (err) {
+      expect((err as Error).cause).toBe(errorOriginal);
+    }
+  });
+
+  it("un fallo de start() que NO es 'requires migrations' se propaga tal cual (mismo mensaje, sin traducir)", async () => {
+    PgBossConstructorMock.mockImplementationOnce((opciones: unknown) => {
+      const instancia = new PgBossFalso(opciones);
+      instancia.start = vi.fn().mockRejectedValue(new Error("ECONNREFUSED: no se pudo conectar"));
+      return instancia;
+    });
+    const { obtenerBoss } = await import("../pgBoss");
+
+    await expect(obtenerBoss()).rejects.toThrow("ECONNREFUSED: no se pudo conectar");
+  });
 });
