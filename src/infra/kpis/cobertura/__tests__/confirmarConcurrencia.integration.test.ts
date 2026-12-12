@@ -47,9 +47,13 @@ vi.mock("@/infra/auth/session", () => ({
 // cualquier intento de la ruta de confirmar de disparar el procesamiento
 // inmediato falla de forma limpia (boss.fail()) sin tocar R2 de verdad.
 vi.mock("@/infra/storage/r2", () => ({
-  ClienteAlmacenamientoR2: vi.fn().mockImplementation(() => ({
-    descargarObjeto: vi.fn().mockRejectedValue(new Error("R2 mockeado -- esta prueba no ejercita el pipeline de R2, ver cabecera")),
-  })),
+  ClienteAlmacenamientoR2: vi.fn(
+    class ClienteAlmacenamientoR2Mock {
+      descargarObjeto = vi
+        .fn()
+        .mockRejectedValue(new Error("R2 mockeado -- esta prueba no ejercita el pipeline de R2, ver cabecera"));
+    },
+  ),
 }));
 
 let fixture: FixtureCoberturaIntegracion;

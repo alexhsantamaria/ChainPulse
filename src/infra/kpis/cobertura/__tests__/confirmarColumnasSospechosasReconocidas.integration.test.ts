@@ -61,7 +61,11 @@ vi.mock("@/infra/auth/session", () => ({
 // cifradoObjeto.test.ts/almacenamiento.test.ts).
 const descargarObjetoMock = vi.fn().mockResolvedValue(Buffer.from("contenido-cifrado-dummy"));
 vi.mock("@/infra/storage/r2", () => ({
-  ClienteAlmacenamientoR2: vi.fn().mockImplementation(() => ({ descargarObjeto: descargarObjetoMock })),
+  ClienteAlmacenamientoR2: vi.fn(
+    class ClienteAlmacenamientoR2Mock {
+      descargarObjeto = descargarObjetoMock;
+    },
+  ),
 }));
 
 const MAPEO = {

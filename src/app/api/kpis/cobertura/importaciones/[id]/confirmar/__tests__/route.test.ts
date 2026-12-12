@@ -59,7 +59,11 @@ vi.mock("@/infra/jobs/pgBoss", () => ({ obtenerBoss: () => obtenerBossMock() }))
 
 const descargarObjetoMock = vi.fn().mockResolvedValue(Buffer.from("cifrado"));
 vi.mock("@/infra/storage/r2", () => ({
-  ClienteAlmacenamientoR2: vi.fn().mockImplementation(() => ({ descargarObjeto: descargarObjetoMock })),
+  ClienteAlmacenamientoR2: vi.fn(
+    class ClienteAlmacenamientoR2Mock {
+      descargarObjeto = descargarObjetoMock;
+    },
+  ),
 }));
 
 const descifrarContenidoMock = vi.fn();

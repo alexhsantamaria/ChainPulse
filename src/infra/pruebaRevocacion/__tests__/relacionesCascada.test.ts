@@ -2,7 +2,7 @@
 // la empresa/usuarios de prueba (Alex, 2026-10-04, punto 1 de la
 // segunda correccion). Cliente mockeado a mano -- cada modelo
 // consultado via count(), nunca Prisma real.
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { describe, expect, it, vi, beforeEach, type Mock } from "vitest";
 import {
   MODELOS_CASCADA_USUARIO_FUERA_DE_TENANT,
   MODELOS_TENANT_SIN_USUARIO_NI_EMPRESA,
@@ -23,10 +23,12 @@ const TODOS_LOS_MODELOS = [
   ...MODELOS_CASCADA_USUARIO_FUERA_DE_TENANT.map((m) => m.modelo),
 ];
 
+type FuncionConteo = (args: { where: Record<string, unknown> }) => Promise<number>;
+
 function clienteTodoEnCero() {
-  const cliente: Record<string, { count: ReturnType<typeof vi.fn> }> = {};
+  const cliente: Record<string, { count: Mock<FuncionConteo> }> = {};
   for (const modelo of TODOS_LOS_MODELOS) {
-    cliente[modelo] = { count: vi.fn().mockResolvedValue(0) };
+    cliente[modelo] = { count: vi.fn<FuncionConteo>().mockResolvedValue(0) };
   }
   return cliente;
 }
@@ -45,7 +47,7 @@ describe("verificarSinDatosRelacionadosInesperados", () => {
     async (modeloConDatos) => {
       const { verificarSinDatosRelacionadosInesperados } = await import("../relacionesCascada");
       const cliente = clienteTodoEnCero();
-      cliente[modeloConDatos]!.count = vi.fn().mockResolvedValue(1);
+      cliente[modeloConDatos]!.count = vi.fn<FuncionConteo>().mockResolvedValue(1);
       await expect(
         verificarSinDatosRelacionadosInesperados(cliente, EMPRESA_ID, IDS_USUARIOS, "ctx"),
       ).rejects.toThrow(`DATOS_RELACIONADOS_INESPERADOS_EN_${modeloConDatos.toUpperCase()}`);
@@ -103,7 +105,9 @@ describe("verificarSinDatosRelacionadosInesperados", () => {
     const { verificarSinDatosRelacionadosInesperados } = await import("../relacionesCascada");
     const cliente = clienteTodoEnCero();
     const secreto = "DATABASE_URL=postgresql://chainpulse_app:ContraseñaSecreta123@host/db";
-    cliente.eslabon!.count = vi.fn().mockRejectedValue(new Error(`conexion perdida -- ${secreto}`));
+    cliente.eslabon!.count = vi
+      .fn<FuncionConteo>()
+      .mockRejectedValue(new Error(`conexion perdida -- ${secreto}`));
 
     await expect(
       verificarSinDatosRelacionadosInesperados(cliente, EMPRESA_ID, IDS_USUARIOS, "ctx-secreto"),
