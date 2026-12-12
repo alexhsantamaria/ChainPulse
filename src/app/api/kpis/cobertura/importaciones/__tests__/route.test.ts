@@ -31,7 +31,11 @@ vi.mock("@/infra/storage/almacenamiento", () => ({
 
 const subirObjetoMock = vi.fn().mockResolvedValue(undefined);
 vi.mock("@/infra/storage/r2", () => ({
-  ClienteAlmacenamientoR2: vi.fn().mockImplementation(() => ({ subirObjeto: subirObjetoMock })),
+  ClienteAlmacenamientoR2: vi.fn(
+    class ClienteAlmacenamientoR2Mock {
+      subirObjeto = subirObjetoMock;
+    },
+  ),
 }));
 
 vi.mock("@/infra/storage/cifradoObjeto", () => ({

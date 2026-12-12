@@ -27,7 +27,11 @@ vi.mock("../../../prisma/tenantClient", () => ({
 
 const descargarObjetoMock = vi.fn();
 vi.mock("../../../storage/r2", () => ({
-  ClienteAlmacenamientoR2: vi.fn().mockImplementation(() => ({ descargarObjeto: descargarObjetoMock })),
+  ClienteAlmacenamientoR2: vi.fn(
+    class ClienteAlmacenamientoR2Mock {
+      descargarObjeto = descargarObjetoMock;
+    },
+  ),
 }));
 
 vi.mock("../../../storage/cifradoObjeto", () => ({
