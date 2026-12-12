@@ -2,7 +2,7 @@
 // corregida tras las rondas de revision del 2026-11-19). PURO -- sin
 // Prisma; verificarDeploymentUsaRamaTemporal() recibe un `fetch` mock
 // inyectado, nunca toca la red real.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import {
   construirPayloadCarga,
   construirResumenEscenario,
@@ -484,9 +484,10 @@ describe("sondarVarianteCookieReconocidaPorDeployment()", () => {
    * cookie llego en el header `cookie` (igual que un servidor real de
    * Auth.js: lo que importa es el NOMBRE, el servidor ni intenta
    * descifrar si el nombre ya no coincide con lo que espera). */
-  function construirFetchMockQueReconoce(nombreCookieQueReconoce: string | null): ReturnType<typeof vi.fn> {
-    return vi.fn().mockImplementation(async (_url: string, opciones: RequestInit) => {
-      const cookieEnviada = (opciones.headers as Record<string, string>).cookie ?? "";
+  function construirFetchMockQueReconoce(nombreCookieQueReconoce: string | null): Mock<typeof fetch> {
+    return vi.fn<typeof fetch>(async (...args: Parameters<typeof fetch>) => {
+      const opciones = args[1];
+      const cookieEnviada = ((opciones?.headers ?? {}) as Record<string, string>).cookie ?? "";
       const reconocida = nombreCookieQueReconoce !== null && cookieEnviada.startsWith(`${nombreCookieQueReconoce}=`);
       return reconocida
         ? respuestaFalsa({ status: 200, cuerpo: cuerpoOkReconocible() })

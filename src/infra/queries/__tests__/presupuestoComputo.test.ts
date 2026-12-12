@@ -8,7 +8,7 @@
 // registrarEventoPresupuestoComputo() se mockea: estas pruebas son del
 // HELPER, no del modulo de logging en si (eso lo cubre
 // eventoPresupuestoComputo.test.ts por separado).
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { describe, expect, it, vi, beforeEach, type Mock } from "vitest";
 
 const registrarEventoPresupuestoComputoMock = vi.fn();
 vi.mock("../eventoPresupuestoComputo", () => ({
@@ -19,8 +19,8 @@ import { ejecutarConsultaDentroDePresupuesto } from "../presupuestoComputo";
 
 /** Reloj falso -- devuelve, en orden, exactamente los valores pasados
  * (uno por llamada: la 1ra es "inicio", la 2da es "fin"). */
-function relojFijo(valores: number[]): ReturnType<typeof vi.fn> {
-  const fn = vi.fn();
+function relojFijo(valores: number[]): Mock<() => number> {
+  const fn = vi.fn<() => number>();
   for (const v of valores) fn.mockReturnValueOnce(v);
   return fn;
 }

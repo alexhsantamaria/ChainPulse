@@ -7,7 +7,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 const logErrorMock = vi.fn();
 vi.mock("../../log", () => ({ logError: (...args: unknown[]) => logErrorMock(...args) }));
 
-const PrismaClientMock = vi.fn();
+const PrismaClientMock = vi.fn(class PrismaClientFalso {});
 vi.mock("@prisma/client", () => ({ PrismaClient: PrismaClientMock }));
 vi.mock("@prisma/adapter-pg", () => ({ PrismaPg: vi.fn() }));
 
@@ -18,7 +18,9 @@ beforeEach(() => {
 describe("construirClientePrueba", () => {
   it("construye el cliente -- nunca expone la cadena de conexion en el resultado", async () => {
     const instanciaFalsa = { $disconnect: vi.fn() };
-    PrismaClientMock.mockReturnValue(instanciaFalsa);
+    PrismaClientMock.mockImplementation(function PrismaClientExitoso() {
+      return instanciaFalsa;
+    });
     const { construirClientePrueba } = await import("../clientePrueba");
     const cliente = construirClientePrueba("postgresql://usuario:secreto@host/db", "ctx");
     expect(cliente).toBe(instanciaFalsa);
@@ -26,7 +28,7 @@ describe("construirClientePrueba", () => {
 
   it("la construccion falla CON UN SECRETO SIMULADO en el error -- codigo fijo, el secreto nunca llega al logger", async () => {
     const secreto = "postgresql://chainpulse_app:ContraseñaSecreta123@host/db";
-    PrismaClientMock.mockImplementation(() => {
+    PrismaClientMock.mockImplementation(function PrismaClientFallido() {
       throw new Error(`fallo construyendo el adaptador -- ${secreto}`);
     });
     const { construirClientePrueba } = await import("../clientePrueba");

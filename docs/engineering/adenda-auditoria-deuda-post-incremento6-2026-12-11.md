@@ -1,7 +1,9 @@
 # Adenda de auditoría y deuda técnica posterior al Incremento 6
 
-**Fecha:** 2026-12-11  
-**Corte verificado:** `main@9b138acab080bfd0461f80b7d59d7d42b7a0aade`  
+**Fecha:** 2026-12-12
+
+**Corte verificado:** `main@176c26d53adfd0f5b657dd87cbe0a3ee42b8fa5c`
+
 **Documento que actualiza:** `auditoria-y-deuda-tecnica-actualizada-2026-12-11.md`
 
 ## 1. Conclusión ejecutiva
@@ -70,16 +72,16 @@ Resultado de limpieza: fuente sintética 0, dataset `RETIRADO`, solicitudes acti
 
 ## 4. Medición fresca del estado técnico
 
-Ejecutada el 2026-12-11 sobre el clon nativo de Windows sincronizado con el corte indicado.
+La medición inicial se ejecutó el 2026-12-11 sobre el clon nativo de Windows. El 2026-12-12 se repitió en el PR #75, con Prisma Client generado localmente y sin conexión a una base de datos.
 
 ### npm audit
 
-Resultado: **17 vulnerabilidades**.
+Resultado posterior al PR #75: **12 vulnerabilidades** (antes: 17).
 
 - 0 low
-- 9 moderate
+- 6 moderate
 - 6 high
-- 2 critical
+- 0 critical
 
 Paquetes/grupos reportados:
 
@@ -87,8 +89,6 @@ Paquetes/grupos reportados:
 - `@sentry/bundler-plugins`
 - `@sentry/nextjs`
 - `@sentry/webpack-plugin`
-- `@vitest/coverage-v8`
-- `@vitest/mocker`
 - `deepmerge-ts`
 - `effect`
 - `glob`
@@ -96,25 +96,22 @@ Paquetes/grupos reportados:
 - `next`
 - `postcss`
 - `prisma`
-- `test-exclude`
-- `tinypool`
-- `vitest`
 - `zod`
 
-No se ejecutó `npm audit fix` ni se modificó ninguna dependencia.
+Vitest, `@vitest/coverage-v8`, `@vitest/mocker`, `test-exclude` y `tinypool` dejaron de aparecer en el reporte. No se ejecutó `npm audit fix`.
 
 ### Typecheck y lint
 
 - `npx --no-install tsc --noEmit --incremental false`: **exit 0**.
 - `npm run lint`: **exit 0**, sin errores ni advertencias.
+- Suite unitaria con Vitest 5.1.2: **259/259 archivos y 2885/2885 pruebas**.
+- Cobertura V8: **75,49% statements, 74,48% branches, 75,10% functions y 77,49% lines**.
 
 El script `npm run typecheck` intentó escribir `tsconfig.tsbuildinfo` y Windows respondió `EPERM`; al desactivar el caché incremental, el typecheck real pasó. No fue un error de TypeScript.
 
 ### Build
 
-`next build` avanzó hasta generar manifiestos de compilación, pero no produjo `.next/BUILD_ID` ni terminó dentro de la ejecución observada. No emitió un error de código.
-
-Clasificación: **inconcluso**, no aprobado y tampoco fallido. Debe confirmarse en CI o en un entorno con recursos suficientes.
+`next build` terminó correctamente en el PR #75: compilación optimizada, typecheck interno, 88 páginas estáticas, optimización y trazas. Vercel también reportó `success`. Permanecen dos advertencias preexistentes de `jose` por `CompressionStream`/`DecompressionStream` en Edge Runtime; no bloquearon el build.
 
 ## 5. Deuda restante, reordenada
 
@@ -125,19 +122,18 @@ Clasificación: **inconcluso**, no aprobado y tampoco fallido. Debe confirmarse 
 
 ### P1 — seguridad y calidad técnica
 
-1. **Vitest 3 → 5**: atiende las dos vulnerabilidades críticas de tooling.
-2. Confirmar `next build` completo en CI antes y después de cada migración mayor.
+1. **Vitest 3 → 5: cerrado por PR #75**; eliminó las dos vulnerabilidades críticas de tooling.
+2. Mantener `next build` completo en CI antes y después de cada migración mayor.
 3. Mantener cada familia de actualización en un PR independiente, sin `npm audit fix --force`.
 
 ### P2 — migraciones mayores independientes
 
 Orden sugerido:
 
-1. Vitest 5.
-2. Zod 4.
-3. Sentry 11, con prueba de caracterización del scrubbing de PII antes de sustituir `beforeSendTransaction`.
-4. Next.js 16.
-5. Prisma 7 y `prisma.config.ts`, resolviendo antes las preguntas empíricas ya documentadas.
+1. Zod 4.
+2. Sentry 11, con prueba de caracterización del scrubbing de PII antes de sustituir `beforeSendTransaction`.
+3. Next.js 16.
+4. Prisma 7 y `prisma.config.ts`, resolviendo antes las preguntas empíricas ya documentadas.
 
 ### P2 — deuda funcional/documental
 
@@ -149,12 +145,11 @@ Orden sugerido:
 
 ## 6. Siguiente secuencia de trabajo
 
-1. Fusionar esta adenda documental.
-2. Abrir un PR exclusivo para Vitest 5, usando el spike ya existente como contrato.
-3. Exigir en ese PR: lockfile reproducible, typecheck, lint, suites focalizadas y completa, build concluyente y comparación de `npm audit`.
-4. Continuar con Zod, Sentry, Next y Prisma en ramas separadas.
-5. Tratar el gate legal en paralelo; no mezclarlo con migraciones técnicas.
-6. Iniciar Incremento 7 solo después de una decisión explícita sobre el gate legal.
+1. Fusionar esta adenda documental ya actualizada con el resultado del PR #75.
+2. Continuar con Zod, Sentry, Next y Prisma en ramas separadas.
+3. Exigir en cada PR: lockfile reproducible, typecheck, lint, suites focalizadas y completa, build concluyente y comparación de `npm audit`.
+4. Tratar el gate legal en paralelo; no mezclarlo con migraciones técnicas.
+5. Iniciar Incremento 7 solo después de una decisión explícita sobre el gate legal.
 
 ## 7. Alcance de esta adenda
 
