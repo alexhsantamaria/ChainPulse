@@ -15,6 +15,8 @@ import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { fetchJsonSeguro, type RespuestaApiBase } from "@/infra/http/fetchJsonSeguro";
+import { useAccesibilidadPasoKpi } from "@/app/dashboard/kpis/_compartido/useAccesibilidadPasoKpi";
+import { EnvolturaAccesiblePasoKpi } from "@/app/dashboard/kpis/_compartido/EnvolturaAccesiblePasoKpi";
 
 interface CadenaOpcion {
   id: string;
@@ -169,6 +171,7 @@ function parsearFilasPegadas(texto: string): FilaFillRateUI[] {
 export default function DeclaracionFillRateWizard({ cadenas }: { cadenas: CadenaOpcion[] }) {
   const router = useRouter();
   const [paso, setPaso] = useState<"formulario" | "previsualizacion" | "confirmado">("formulario");
+  const { headingRef, anuncio, anunciar } = useAccesibilidadPasoKpi<HTMLHeadingElement>(paso);
   const [modo, setModo] = useState<"manual" | "pegado">("manual");
   const [cadenaId, setCadenaId] = useState(cadenas[0]?.id ?? "");
   const [periodoInicio, setPeriodoInicio] = useState("");
@@ -200,7 +203,9 @@ export default function DeclaracionFillRateWizard({ cadenas }: { cadenas: Cadena
     setError(null);
     const payload = construirPayload();
     if (!payload) {
-      setError(construirMensajeError({ error: "DATOS_INVALIDOS" }));
+      const mensaje = construirMensajeError({ error: "DATOS_INVALIDOS" });
+      setError(mensaje);
+      anunciar(mensaje);
       return;
     }
     setCargando(true);
@@ -211,11 +216,14 @@ export default function DeclaracionFillRateWizard({ cadenas }: { cadenas: Cadena
     });
     setCargando(false);
     if (!respuesta.ok || !respuesta.resultado) {
-      setError(construirMensajeError(respuesta));
+      const mensaje = construirMensajeError(respuesta);
+      setError(mensaje);
+      anunciar(mensaje);
       return;
     }
     setResultado(respuesta.resultado);
     setFilasInterpretadas(respuesta.filasInterpretadas);
+    anunciar("Previsualización calculada.");
     setPaso("previsualizacion");
   }
 
@@ -223,7 +231,9 @@ export default function DeclaracionFillRateWizard({ cadenas }: { cadenas: Cadena
     setError(null);
     const payload = construirPayload();
     if (!payload) {
-      setError(construirMensajeError({ error: "DATOS_INVALIDOS" }));
+      const mensaje = construirMensajeError({ error: "DATOS_INVALIDOS" });
+      setError(mensaje);
+      anunciar(mensaje);
       return;
     }
     setCargando(true);
@@ -234,196 +244,199 @@ export default function DeclaracionFillRateWizard({ cadenas }: { cadenas: Cadena
     });
     setCargando(false);
     if (!respuesta.ok || !respuesta.resultado) {
-      setError(construirMensajeError(respuesta));
+      const mensaje = construirMensajeError(respuesta);
+      setError(mensaje);
+      anunciar(mensaje);
       return;
     }
     setResultado(respuesta.resultado);
     setObservacionId(respuesta.observacionId ?? null);
+    anunciar("Observación de Fill Rate confirmada.");
     setPaso("confirmado");
     router.refresh();
   }
 
-  if (paso === "confirmado" && resultado) {
-    return (
-      <div className="flex flex-col gap-3 rounded border border-emerald-200 bg-emerald-50 p-4">
-        <p className="font-medium text-emerald-800">Observación de Fill Rate confirmada.</p>
-        <p className="text-sm text-emerald-700">
-          Valor: {resultado.valor === null ? "--" : `${(resultado.valor * 100).toFixed(1)}%`} · versión de regla: {resultado.ruleVersion}
-        </p>
-        {observacionId && (
-          <Link
-            href={`/dashboard/kpis/fill-rate/observaciones/${observacionId}`}
-            className="self-start text-sm text-emerald-800 underline"
-          >
-            Ver detalle duradero →
-          </Link>
-        )}
-        <button
-          type="button"
-          className="self-start rounded bg-slate-800 px-3 py-2 text-sm text-white"
-          onClick={() => {
-            setPaso("formulario");
-            setResultado(null);
-            setObservacionId(null);
-            setFilasInterpretadas(undefined);
-          }}
-        >
-          Declarar otra observación
-        </button>
-      </div>
-    );
-  }
-
-  if (paso === "previsualizacion" && resultado) {
-    return (
-      <div className="flex flex-col gap-4 rounded border border-slate-200 p-4">
-        <div>
-          <h3 className="font-medium">Previsualización</h3>
-          <p className="text-sm text-slate-600">
-            Valor: {resultado.valor === null ? "--" : `${(resultado.valor * 100).toFixed(1)}%`} · numerador: {resultado.numerador ?? "--"} ·
-            denominador: {resultado.denominador ?? "--"} · cobertura: {(resultado.cobertura * 100).toFixed(0)}% · filas evaluadas:{" "}
-            {resultado.filasEvaluadas} · filas excluidas: {resultado.filasExcluidas}
+  return (
+    <EnvolturaAccesiblePasoKpi anuncio={anuncio}>
+      {paso === "confirmado" && resultado ? (
+        <div className="flex flex-col gap-3 rounded border border-emerald-200 bg-emerald-50 p-4">
+          <h3 ref={headingRef} tabIndex={-1} className="font-medium text-emerald-800">
+            Observación de Fill Rate confirmada.
+          </h3>
+          <p className="text-sm text-emerald-700">
+            Valor: {resultado.valor === null ? "--" : `${(resultado.valor * 100).toFixed(1)}%`} · versión de regla: {resultado.ruleVersion}
           </p>
-        </div>
-        {resultado.advertencias.length > 0 && (
-          <ul className="list-inside list-disc text-sm text-amber-700">
-            {resultado.advertencias.map((advertencia, indice) => (
-              <li key={indice}>{advertencia}</li>
-            ))}
-          </ul>
-        )}
-        {filasInterpretadas && filasInterpretadas.length > 0 && (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 text-slate-500">
-                  <th className="py-1 pr-3">SKU</th>
-                  <th className="py-1 pr-3">Pedido</th>
-                  <th className="py-1 pr-3">Cant. solicitada</th>
-                  <th className="py-1 pr-3">Cant. servida</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filasInterpretadas.map((fila, indice) => (
-                  <tr key={indice} className="border-b border-slate-100">
-                    <td className="py-1 pr-3">{fila.sku}</td>
-                    <td className="py-1 pr-3">{fila.pedido}</td>
-                    <td className="py-1 pr-3">{fila.solicitado}</td>
-                    <td className="py-1 pr-3">{fila.servido ?? "--"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {error && <p className="text-sm text-red-600">{error}</p>}
-        <div className="flex gap-2">
+          {observacionId && (
+            <Link
+              href={`/dashboard/kpis/fill-rate/observaciones/${observacionId}`}
+              className="self-start text-sm text-emerald-800 underline"
+            >
+              Ver detalle duradero →
+            </Link>
+          )}
           <button
             type="button"
-            className="rounded bg-emerald-700 px-3 py-2 text-sm text-white disabled:opacity-50"
-            onClick={handleConfirmar}
-            disabled={cargando}
+            className="self-start rounded bg-slate-800 px-3 py-2 text-sm text-white"
+            onClick={() => {
+              setPaso("formulario");
+              setResultado(null);
+              setObservacionId(null);
+              setFilasInterpretadas(undefined);
+            }}
           >
-            {cargando ? "Confirmando…" : "Confirmar y guardar"}
-          </button>
-          <button type="button" className="rounded border border-slate-300 px-3 py-2 text-sm" onClick={() => setPaso("formulario")}>
-            Volver a editar
+            Declarar otra observación
           </button>
         </div>
-      </div>
-    );
-  }
-
-  return (
-    <form onSubmit={handlePrevisualizar} className="flex flex-col gap-4 rounded border border-slate-200 p-4">
-      <div className="flex gap-4">
-        <label className="flex items-center gap-1 text-sm">
-          <input type="radio" checked={modo === "manual"} onChange={() => setModo("manual")} />
-          Nivel 1 -- manual (una observación)
-        </label>
-        <label className="flex items-center gap-1 text-sm">
-          <input type="radio" checked={modo === "pegado"} onChange={() => setModo("pegado")} />
-          Nivel 2 -- pegado (varias filas)
-        </label>
-      </div>
-
-      <label className="flex flex-col gap-1 text-sm">
-        Cadena
-        <select className="rounded border border-slate-300 px-2 py-1" value={cadenaId} onChange={(e) => setCadenaId(e.target.value)}>
-          {cadenas.map((cadena) => (
-            <option key={cadena.id} value={cadena.id}>
-              {cadena.nombre}
-            </option>
-          ))}
-        </select>
-      </label>
-
-      <div className="flex gap-3">
-        <label className="flex flex-1 flex-col gap-1 text-sm">
-          Período -- inicio
-          <input
-            type="date"
-            className="rounded border border-slate-300 px-2 py-1"
-            value={periodoInicio}
-            onChange={(e) => setPeriodoInicio(e.target.value)}
-            required
-          />
-        </label>
-        <label className="flex flex-1 flex-col gap-1 text-sm">
-          Período -- fin
-          <input
-            type="date"
-            className="rounded border border-slate-300 px-2 py-1"
-            value={periodoFin}
-            onChange={(e) => setPeriodoFin(e.target.value)}
-            required
-          />
-        </label>
-      </div>
-
-      {modo === "manual" ? (
-        <div className="flex gap-3">
-          <label className="flex flex-1 flex-col gap-1 text-sm">
-            Numerador (unidades servidas)
-            <input
-              type="number"
-              min={0}
-              className="rounded border border-slate-300 px-2 py-1"
-              value={numerador}
-              onChange={(e) => setNumerador(e.target.value)}
-              required
-            />
-          </label>
-          <label className="flex flex-1 flex-col gap-1 text-sm">
-            Denominador (unidades solicitadas)
-            <input
-              type="number"
-              min={1}
-              className="rounded border border-slate-300 px-2 py-1"
-              value={denominador}
-              onChange={(e) => setDenominador(e.target.value)}
-              required
-            />
-          </label>
+      ) : paso === "previsualizacion" && resultado ? (
+        <div className="flex flex-col gap-4 rounded border border-slate-200 p-4">
+          <div>
+            <h3 ref={headingRef} tabIndex={-1} className="font-medium">
+              Previsualización
+            </h3>
+            <p className="text-sm text-slate-600">
+              Valor: {resultado.valor === null ? "--" : `${(resultado.valor * 100).toFixed(1)}%`} · numerador: {resultado.numerador ?? "--"} ·
+              denominador: {resultado.denominador ?? "--"} · cobertura: {(resultado.cobertura * 100).toFixed(0)}% · filas evaluadas:{" "}
+              {resultado.filasEvaluadas} · filas excluidas: {resultado.filasExcluidas}
+            </p>
+          </div>
+          {resultado.advertencias.length > 0 && (
+            <ul className="list-inside list-disc text-sm text-amber-700">
+              {resultado.advertencias.map((advertencia, indice) => (
+                <li key={indice}>{advertencia}</li>
+              ))}
+            </ul>
+          )}
+          {filasInterpretadas && filasInterpretadas.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-500">
+                    <th className="py-1 pr-3">SKU</th>
+                    <th className="py-1 pr-3">Pedido</th>
+                    <th className="py-1 pr-3">Cant. solicitada</th>
+                    <th className="py-1 pr-3">Cant. servida</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filasInterpretadas.map((fila, indice) => (
+                    <tr key={indice} className="border-b border-slate-100">
+                      <td className="py-1 pr-3">{fila.sku}</td>
+                      <td className="py-1 pr-3">{fila.pedido}</td>
+                      <td className="py-1 pr-3">{fila.solicitado}</td>
+                      <td className="py-1 pr-3">{fila.servido ?? "--"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {error && <p className="text-sm text-red-600">{error}</p>}
+          <div className="flex gap-2">
+            <button
+              type="button"
+              className="rounded bg-emerald-700 px-3 py-2 text-sm text-white disabled:opacity-50"
+              onClick={handleConfirmar}
+              disabled={cargando}
+            >
+              {cargando ? "Confirmando…" : "Confirmar y guardar"}
+            </button>
+            <button type="button" className="rounded border border-slate-300 px-3 py-2 text-sm" onClick={() => setPaso("formulario")}>
+              Volver a editar
+            </button>
+          </div>
         </div>
       ) : (
-        <label className="flex flex-col gap-1 text-sm">
-          Pegá la tabla (una fila por pedido -- columnas: SKU, pedido, cantidad solicitada, cantidad servida)
-          <textarea
-            className="h-32 rounded border border-slate-300 px-2 py-1 font-mono text-xs"
-            value={textoPegado}
-            onChange={(e) => setTextoPegado(e.target.value)}
-            placeholder={"SKU-001\tPED-001\t100\t95"}
-            required
-          />
-        </label>
+        <form onSubmit={handlePrevisualizar} className="flex flex-col gap-4 rounded border border-slate-200 p-4">
+          <div className="flex gap-4">
+            <label className="flex items-center gap-1 text-sm">
+              <input type="radio" checked={modo === "manual"} onChange={() => setModo("manual")} />
+              Nivel 1 -- manual (una observación)
+            </label>
+            <label className="flex items-center gap-1 text-sm">
+              <input type="radio" checked={modo === "pegado"} onChange={() => setModo("pegado")} />
+              Nivel 2 -- pegado (varias filas)
+            </label>
+          </div>
+
+          <label className="flex flex-col gap-1 text-sm">
+            Cadena
+            <select className="rounded border border-slate-300 px-2 py-1" value={cadenaId} onChange={(e) => setCadenaId(e.target.value)}>
+              {cadenas.map((cadena) => (
+                <option key={cadena.id} value={cadena.id}>
+                  {cadena.nombre}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <div className="flex gap-3">
+            <label className="flex flex-1 flex-col gap-1 text-sm">
+              Período -- inicio
+              <input
+                type="date"
+                className="rounded border border-slate-300 px-2 py-1"
+                value={periodoInicio}
+                onChange={(e) => setPeriodoInicio(e.target.value)}
+                required
+              />
+            </label>
+            <label className="flex flex-1 flex-col gap-1 text-sm">
+              Período -- fin
+              <input
+                type="date"
+                className="rounded border border-slate-300 px-2 py-1"
+                value={periodoFin}
+                onChange={(e) => setPeriodoFin(e.target.value)}
+                required
+              />
+            </label>
+          </div>
+
+          {modo === "manual" ? (
+            <div className="flex gap-3">
+              <label className="flex flex-1 flex-col gap-1 text-sm">
+                Numerador (unidades servidas)
+                <input
+                  type="number"
+                  min={0}
+                  className="rounded border border-slate-300 px-2 py-1"
+                  value={numerador}
+                  onChange={(e) => setNumerador(e.target.value)}
+                  required
+                />
+              </label>
+              <label className="flex flex-1 flex-col gap-1 text-sm">
+                Denominador (unidades solicitadas)
+                <input
+                  type="number"
+                  min={1}
+                  className="rounded border border-slate-300 px-2 py-1"
+                  value={denominador}
+                  onChange={(e) => setDenominador(e.target.value)}
+                  required
+                />
+              </label>
+            </div>
+          ) : (
+            <label className="flex flex-col gap-1 text-sm">
+              Pegá la tabla (una fila por pedido -- columnas: SKU, pedido, cantidad solicitada, cantidad servida)
+              <textarea
+                className="h-32 rounded border border-slate-300 px-2 py-1 font-mono text-xs"
+                value={textoPegado}
+                onChange={(e) => setTextoPegado(e.target.value)}
+                placeholder={"SKU-001\tPED-001\t100\t95"}
+                required
+              />
+            </label>
+          )}
+
+          {error && <p className="text-sm text-red-600">{error}</p>}
+
+          <button type="submit" className="self-start rounded bg-slate-800 px-3 py-2 text-sm text-white disabled:opacity-50" disabled={cargando}>
+            {cargando ? "Calculando…" : "Previsualizar"}
+          </button>
+        </form>
       )}
-
-      {error && <p className="text-sm text-red-600">{error}</p>}
-
-      <button type="submit" className="self-start rounded bg-slate-800 px-3 py-2 text-sm text-white disabled:opacity-50" disabled={cargando}>
-        {cargando ? "Calculando…" : "Previsualizar"}
-      </button>
-    </form>
+    </EnvolturaAccesiblePasoKpi>
   );
 }
