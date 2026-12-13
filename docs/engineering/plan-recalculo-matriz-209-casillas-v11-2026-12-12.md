@@ -1,7 +1,7 @@
 # Plan reproducible — matriz individual de 209 casillas v11
 
 **Fecha:** 2026-12-12
-**Estado:** preparación completa; recálculo bloqueado hasta recuperar la v10 fuente
+**Estado:** completado el 2026-12-13; v10 recuperada y v11 generada de forma reproducible
 
 ## Hallazgo de fuente
 
@@ -11,14 +11,14 @@ La auditoría vigente identifica como última versión:
 - puntaje `95,95/200 = 47,975%`;
 - 209 IDs únicos y 200 filas puntuables.
 
-Esa v10 no está presente en:
+La búsqueda posterior confirmó que esa v10 no estaba presente en:
 
 - el repositorio Git;
 - `_documentos-locales/auditorias/` (solo contiene v3–v6);
 - Downloads del Mac;
 - el árbol local `BigDevelopment` accesible desde esta sesión.
 
-La documentación indica que vive en el Project “Bigdevelopment”. No debe fabricarse una v11 a partir de v6 porque se perderían las transiciones auditadas de v7–v10 y sería imposible demostrar qué filas cambiaron realmente.
+La fuente se recuperó directamente del Project “Bigdevelopment” (documento histórico completo, no reconstruido desde v6) y se preservó en `docs/engineering/matriz-individual-209-casillas-2026-10-21-v10.md`. Su SHA-256 es `fa6957e7dafdfa35ca2869f3cb0249d99fb64fe1238411689a3f4f99dda03946` y su tamaño es 121.039 bytes.
 
 ## Fuente mínima necesaria
 
@@ -115,6 +115,8 @@ Mantener separado el avance técnico/documental del gate legal. No acreditar uso
 - SHA-256 de v10 y v11 registrados;
 - v11 guardada en la ubicación documental acordada para el Project Bigdevelopment.
 
-## Próximo paso exacto
+## Resultado
 
-Obtener del Project Bigdevelopment el archivo v10 original. Con esa única fuente se puede ejecutar el recálculo completo sin requerir decisiones adicionales ni tocar código, Prisma, Neon, R2 o producción.
+El generador `scripts/auditoria/generar-matriz-209-v11.mjs` reprodujo v10 como 209 IDs únicos, 200 filas puntuables y `95,95/200 = 47,975 %`. La v11 contiene los mismos 209 IDs, 50 transiciones de Estado y `119,60/200 = 59,800 %`; su SHA-256 y distribución completa constan en `verificacion-matriz-209-casillas-v11-2026-12-13.md`.
+
+El próximo paso es revisar y publicar el PR documental. No se requiere tocar código de producto, Prisma, Neon, R2 ni producción.
