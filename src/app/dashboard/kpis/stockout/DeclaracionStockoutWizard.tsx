@@ -28,6 +28,8 @@ import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { fetchJsonSeguro, type RespuestaApiBase } from "@/infra/http/fetchJsonSeguro";
+import { useAccesibilidadPasoKpi } from "@/app/dashboard/kpis/_compartido/useAccesibilidadPasoKpi";
+import { EnvolturaAccesiblePasoKpi } from "@/app/dashboard/kpis/_compartido/EnvolturaAccesiblePasoKpi";
 
 interface CadenaOpcion {
   id: string;
@@ -214,6 +216,7 @@ function formatearPorcentaje(valor: number | null): string {
 export default function DeclaracionStockoutWizard({ cadenas }: { cadenas: CadenaOpcion[] }) {
   const router = useRouter();
   const [paso, setPaso] = useState<"formulario" | "previsualizacion" | "confirmado">("formulario");
+  const { headingRef, anuncio, anunciar } = useAccesibilidadPasoKpi<HTMLHeadingElement>(paso);
   const [modo, setModo] = useState<"manual" | "pegado">("manual");
   const [cadenaId, setCadenaId] = useState(cadenas[0]?.id ?? "");
   const [periodoInicio, setPeriodoInicio] = useState("");
@@ -240,7 +243,9 @@ export default function DeclaracionStockoutWizard({ cadenas }: { cadenas: Cadena
     setError(null);
     const payload = construirPayloadStockout(datosFormulario());
     if (!payload) {
-      setError(construirMensajeError({ error: "DATOS_INVALIDOS" }));
+      const mensaje = construirMensajeError({ error: "DATOS_INVALIDOS" });
+      setError(mensaje);
+      anunciar(mensaje);
       return;
     }
     setCargando(true);
@@ -251,12 +256,15 @@ export default function DeclaracionStockoutWizard({ cadenas }: { cadenas: Cadena
     });
     setCargando(false);
     if (!respuesta.ok || !respuesta.resultado) {
-      setError(construirMensajeError(respuesta));
+      const mensaje = construirMensajeError(respuesta);
+      setError(mensaje);
+      anunciar(mensaje);
       return;
     }
     setResultado(respuesta.resultado);
     setFilasInterpretadas(respuesta.filasInterpretadas);
     setZonaHorariaEfectiva(respuesta.zonaHorariaEfectiva ?? null);
+    anunciar("Previsualización calculada.");
     setPaso("previsualizacion");
   }
 
@@ -264,7 +272,9 @@ export default function DeclaracionStockoutWizard({ cadenas }: { cadenas: Cadena
     setError(null);
     const payload = construirPayloadStockout(datosFormulario());
     if (!payload) {
-      setError(construirMensajeError({ error: "DATOS_INVALIDOS" }));
+      const mensaje = construirMensajeError({ error: "DATOS_INVALIDOS" });
+      setError(mensaje);
+      anunciar(mensaje);
       return;
     }
     setCargando(true);
@@ -275,196 +285,199 @@ export default function DeclaracionStockoutWizard({ cadenas }: { cadenas: Cadena
     });
     setCargando(false);
     if (!respuesta.ok || !respuesta.resultado) {
-      setError(construirMensajeError(respuesta));
+      const mensaje = construirMensajeError(respuesta);
+      setError(mensaje);
+      anunciar(mensaje);
       return;
     }
     setResultado(respuesta.resultado);
     setObservacionId(respuesta.observacionId ?? null);
     setZonaHorariaEfectiva(respuesta.zonaHorariaEfectiva ?? null);
+    anunciar("Observación de Stockout confirmada.");
     setPaso("confirmado");
     router.refresh();
   }
 
-  if (paso === "confirmado" && resultado) {
-    return (
-      <div className="flex flex-col gap-3 rounded border border-emerald-200 bg-emerald-50 p-4">
-        <p className="font-medium text-emerald-800">Observación de Stockout confirmada.</p>
-        <p className="text-sm text-emerald-700">
-          Valor: {formatearPorcentaje(resultado.valor)} · zona horaria usada: {zonaHorariaEfectiva ?? "--"} · versión de
-          regla: {resultado.ruleVersion}
-        </p>
-        {observacionId && (
-          <Link
-            href={`/dashboard/kpis/stockout/observaciones/${observacionId}`}
-            className="self-start text-sm text-emerald-800 underline"
-          >
-            Ver detalle duradero →
-          </Link>
-        )}
-        <button
-          type="button"
-          className="self-start rounded bg-slate-800 px-3 py-2 text-sm text-white"
-          onClick={() => {
-            setPaso("formulario");
-            setResultado(null);
-            setObservacionId(null);
-            setFilasInterpretadas(undefined);
-          }}
-        >
-          Declarar otra observación
-        </button>
-      </div>
-    );
-  }
-
-  if (paso === "previsualizacion" && resultado) {
-    return (
-      <div className="flex flex-col gap-4 rounded border border-slate-200 p-4">
-        <div>
-          <h3 className="font-medium">Previsualización</h3>
-          <p className="text-sm text-slate-600">
-            Valor: {formatearPorcentaje(resultado.valor)} · numerador: {resultado.numerador ?? "--"} · denominador:{" "}
-            {resultado.denominador ?? "--"} · cobertura: {(resultado.cobertura * 100).toFixed(0)}% · filas evaluadas:{" "}
-            {resultado.filasEvaluadas} · filas excluidas: {resultado.filasExcluidas}
+  return (
+    <EnvolturaAccesiblePasoKpi anuncio={anuncio}>
+      {paso === "confirmado" && resultado ? (
+        <div className="flex flex-col gap-3 rounded border border-emerald-200 bg-emerald-50 p-4">
+          <h3 ref={headingRef} tabIndex={-1} className="font-medium text-emerald-800">
+            Observación de Stockout confirmada.
+          </h3>
+          <p className="text-sm text-emerald-700">
+            Valor: {formatearPorcentaje(resultado.valor)} · zona horaria usada: {zonaHorariaEfectiva ?? "--"} · versión de
+            regla: {resultado.ruleVersion}
           </p>
-          <p className="text-xs text-slate-500">Zona horaria usada para el día calendario: {zonaHorariaEfectiva ?? "--"}</p>
-        </div>
-
-        {resultado.advertencias.length > 0 && (
-          <ul className="list-inside list-disc text-sm text-amber-700">
-            {resultado.advertencias.map((advertencia, indice) => (
-              <li key={indice}>{advertencia}</li>
-            ))}
-          </ul>
-        )}
-
-        {filasInterpretadas && filasInterpretadas.length > 0 && (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 text-slate-500">
-                  <th className="py-1 pr-3">SKU</th>
-                  <th className="py-1 pr-3">Ubicación</th>
-                  <th className="py-1 pr-3">Fecha de corte</th>
-                  <th className="py-1 pr-3">Stock disponible</th>
-                  <th className="py-1 pr-3">Activo</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filasInterpretadas.map((fila, indice) => (
-                  <tr key={indice} className="border-b border-slate-100">
-                    <td className="py-1 pr-3">{fila.sku}</td>
-                    <td className="py-1 pr-3">{fila.ubicacion}</td>
-                    <td className="py-1 pr-3">{fila.fechaCorte}</td>
-                    <td className="py-1 pr-3">{fila.stockDisponible ?? "--"}</td>
-                    <td className="py-1 pr-3">{fila.activo ? "Sí" : "No"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {error && <p className="text-sm text-red-600">{error}</p>}
-        <div className="flex gap-2">
+          {observacionId && (
+            <Link
+              href={`/dashboard/kpis/stockout/observaciones/${observacionId}`}
+              className="self-start text-sm text-emerald-800 underline"
+            >
+              Ver detalle duradero →
+            </Link>
+          )}
           <button
             type="button"
-            className="rounded bg-emerald-700 px-3 py-2 text-sm text-white disabled:opacity-50"
-            onClick={handleConfirmar}
-            disabled={cargando}
+            className="self-start rounded bg-slate-800 px-3 py-2 text-sm text-white"
+            onClick={() => {
+              setPaso("formulario");
+              setResultado(null);
+              setObservacionId(null);
+              setFilasInterpretadas(undefined);
+            }}
           >
-            {cargando ? "Confirmando…" : "Confirmar y guardar"}
-          </button>
-          <button type="button" className="rounded border border-slate-300 px-3 py-2 text-sm" onClick={() => setPaso("formulario")}>
-            Volver a editar
+            Declarar otra observación
           </button>
         </div>
-      </div>
-    );
-  }
+      ) : paso === "previsualizacion" && resultado ? (
+        <div className="flex flex-col gap-4 rounded border border-slate-200 p-4">
+          <div>
+            <h3 ref={headingRef} tabIndex={-1} className="font-medium">
+              Previsualización
+            </h3>
+            <p className="text-sm text-slate-600">
+              Valor: {formatearPorcentaje(resultado.valor)} · numerador: {resultado.numerador ?? "--"} · denominador:{" "}
+              {resultado.denominador ?? "--"} · cobertura: {(resultado.cobertura * 100).toFixed(0)}% · filas evaluadas:{" "}
+              {resultado.filasEvaluadas} · filas excluidas: {resultado.filasExcluidas}
+            </p>
+            <p className="text-xs text-slate-500">Zona horaria usada para el día calendario: {zonaHorariaEfectiva ?? "--"}</p>
+          </div>
 
-  return (
-    <form onSubmit={handlePrevisualizar} className="flex flex-col gap-4 rounded border border-slate-200 p-4">
-      <div className="flex gap-4">
-        <label className="flex items-center gap-1 text-sm">
-          <input type="radio" checked={modo === "manual"} onChange={() => setModo("manual")} />
-          Nivel 1 -- manual (una sola observación)
-        </label>
-        <label className="flex items-center gap-1 text-sm">
-          <input type="radio" checked={modo === "pegado"} onChange={() => setModo("pegado")} />
-          Nivel 2 -- pegado (varias observaciones)
-        </label>
-      </div>
+          {resultado.advertencias.length > 0 && (
+            <ul className="list-inside list-disc text-sm text-amber-700">
+              {resultado.advertencias.map((advertencia, indice) => (
+                <li key={indice}>{advertencia}</li>
+              ))}
+            </ul>
+          )}
 
-      <label className="flex flex-col gap-1 text-sm">
-        Cadena
-        <select className="rounded border border-slate-300 px-2 py-1" value={cadenaId} onChange={(e) => setCadenaId(e.target.value)}>
-          {cadenas.map((cadena) => (
-            <option key={cadena.id} value={cadena.id}>
-              {cadena.nombre}
-            </option>
-          ))}
-        </select>
-      </label>
-
-      <div className="flex gap-3">
-        <label className="flex flex-1 flex-col gap-1 text-sm">
-          Período -- inicio
-          <input type="date" className="rounded border border-slate-300 px-2 py-1" value={periodoInicio} onChange={(e) => setPeriodoInicio(e.target.value)} required />
-        </label>
-        <label className="flex flex-1 flex-col gap-1 text-sm">
-          Período -- fin
-          <input type="date" className="rounded border border-slate-300 px-2 py-1" value={periodoFin} onChange={(e) => setPeriodoFin(e.target.value)} required />
-        </label>
-      </div>
-
-      {modo === "manual" ? (
-        <div className="flex flex-col gap-3">
-          <label className="flex flex-col gap-1 text-sm">
-            SKU
-            <input type="text" className="rounded border border-slate-300 px-2 py-1" value={sku} onChange={(e) => setSku(e.target.value)} required />
-          </label>
-          <label className="flex flex-col gap-1 text-sm">
-            Ubicación
-            <input type="text" className="rounded border border-slate-300 px-2 py-1" value={ubicacion} onChange={(e) => setUbicacion(e.target.value)} required />
-          </label>
-          <label className="flex flex-col gap-1 text-sm">
-            Fecha de corte
-            <input type="date" className="rounded border border-slate-300 px-2 py-1" value={fechaCorte} onChange={(e) => setFechaCorte(e.target.value)} required />
-          </label>
-          <label className="flex flex-col gap-1 text-sm">
-            Stock disponible (vacío = no declarado para esta observación)
-            <input
-              type="number"
-              step="any"
-              className="rounded border border-slate-300 px-2 py-1"
-              value={stockDisponibleTexto}
-              onChange={(e) => setStockDisponibleTexto(e.target.value)}
-            />
-          </label>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={activo} onChange={(e) => setActivo(e.target.checked)} />
-            Producto activo
-          </label>
+          {filasInterpretadas && filasInterpretadas.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-500">
+                    <th className="py-1 pr-3">SKU</th>
+                    <th className="py-1 pr-3">Ubicación</th>
+                    <th className="py-1 pr-3">Fecha de corte</th>
+                    <th className="py-1 pr-3">Stock disponible</th>
+                    <th className="py-1 pr-3">Activo</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filasInterpretadas.map((fila, indice) => (
+                    <tr key={indice} className="border-b border-slate-100">
+                      <td className="py-1 pr-3">{fila.sku}</td>
+                      <td className="py-1 pr-3">{fila.ubicacion}</td>
+                      <td className="py-1 pr-3">{fila.fechaCorte}</td>
+                      <td className="py-1 pr-3">{fila.stockDisponible ?? "--"}</td>
+                      <td className="py-1 pr-3">{fila.activo ? "Sí" : "No"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {error && <p className="text-sm text-red-600">{error}</p>}
+          <div className="flex gap-2">
+            <button
+              type="button"
+              className="rounded bg-emerald-700 px-3 py-2 text-sm text-white disabled:opacity-50"
+              onClick={handleConfirmar}
+              disabled={cargando}
+            >
+              {cargando ? "Confirmando…" : "Confirmar y guardar"}
+            </button>
+            <button type="button" className="rounded border border-slate-300 px-3 py-2 text-sm" onClick={() => setPaso("formulario")}>
+              Volver a editar
+            </button>
+          </div>
         </div>
       ) : (
-        <label className="flex flex-col gap-1 text-sm">
-          Pegá la tabla (una fila por observación -- columnas: sku, ubicación, fecha de corte (AAAA-MM-DD), stock
-          disponible (vacío si no se declaró), activo (opcional -- &quot;no&quot; para inactivo))
-          <textarea
-            className="h-32 rounded border border-slate-300 px-2 py-1 font-mono text-xs"
-            value={textoPegado}
-            onChange={(e) => setTextoPegado(e.target.value)}
-            placeholder={"SKU-001\tTienda Norte\t2026-11-15\t12"}
-            required
-          />
-        </label>
+        <form onSubmit={handlePrevisualizar} className="flex flex-col gap-4 rounded border border-slate-200 p-4">
+          <div className="flex gap-4">
+            <label className="flex items-center gap-1 text-sm">
+              <input type="radio" checked={modo === "manual"} onChange={() => setModo("manual")} />
+              Nivel 1 -- manual (una sola observación)
+            </label>
+            <label className="flex items-center gap-1 text-sm">
+              <input type="radio" checked={modo === "pegado"} onChange={() => setModo("pegado")} />
+              Nivel 2 -- pegado (varias observaciones)
+            </label>
+          </div>
+
+          <label className="flex flex-col gap-1 text-sm">
+            Cadena
+            <select className="rounded border border-slate-300 px-2 py-1" value={cadenaId} onChange={(e) => setCadenaId(e.target.value)}>
+              {cadenas.map((cadena) => (
+                <option key={cadena.id} value={cadena.id}>
+                  {cadena.nombre}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <div className="flex gap-3">
+            <label className="flex flex-1 flex-col gap-1 text-sm">
+              Período -- inicio
+              <input type="date" className="rounded border border-slate-300 px-2 py-1" value={periodoInicio} onChange={(e) => setPeriodoInicio(e.target.value)} required />
+            </label>
+            <label className="flex flex-1 flex-col gap-1 text-sm">
+              Período -- fin
+              <input type="date" className="rounded border border-slate-300 px-2 py-1" value={periodoFin} onChange={(e) => setPeriodoFin(e.target.value)} required />
+            </label>
+          </div>
+
+          {modo === "manual" ? (
+            <div className="flex flex-col gap-3">
+              <label className="flex flex-col gap-1 text-sm">
+                SKU
+                <input type="text" className="rounded border border-slate-300 px-2 py-1" value={sku} onChange={(e) => setSku(e.target.value)} required />
+              </label>
+              <label className="flex flex-col gap-1 text-sm">
+                Ubicación
+                <input type="text" className="rounded border border-slate-300 px-2 py-1" value={ubicacion} onChange={(e) => setUbicacion(e.target.value)} required />
+              </label>
+              <label className="flex flex-col gap-1 text-sm">
+                Fecha de corte
+                <input type="date" className="rounded border border-slate-300 px-2 py-1" value={fechaCorte} onChange={(e) => setFechaCorte(e.target.value)} required />
+              </label>
+              <label className="flex flex-col gap-1 text-sm">
+                Stock disponible (vacío = no declarado para esta observación)
+                <input
+                  type="number"
+                  step="any"
+                  className="rounded border border-slate-300 px-2 py-1"
+                  value={stockDisponibleTexto}
+                  onChange={(e) => setStockDisponibleTexto(e.target.value)}
+                />
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={activo} onChange={(e) => setActivo(e.target.checked)} />
+                Producto activo
+              </label>
+            </div>
+          ) : (
+            <label className="flex flex-col gap-1 text-sm">
+              Pegá la tabla (una fila por observación -- columnas: sku, ubicación, fecha de corte (AAAA-MM-DD), stock
+              disponible (vacío si no se declaró), activo (opcional -- &quot;no&quot; para inactivo))
+              <textarea
+                className="h-32 rounded border border-slate-300 px-2 py-1 font-mono text-xs"
+                value={textoPegado}
+                onChange={(e) => setTextoPegado(e.target.value)}
+                placeholder={"SKU-001\tTienda Norte\t2026-11-15\t12"}
+                required
+              />
+            </label>
+          )}
+
+          {error && <p className="text-sm text-red-600">{error}</p>}
+
+          <button type="submit" className="self-start rounded bg-slate-800 px-3 py-2 text-sm text-white disabled:opacity-50" disabled={cargando}>
+            {cargando ? "Calculando…" : "Previsualizar"}
+          </button>
+        </form>
       )}
-
-      {error && <p className="text-sm text-red-600">{error}</p>}
-
-      <button type="submit" className="self-start rounded bg-slate-800 px-3 py-2 text-sm text-white disabled:opacity-50" disabled={cargando}>
-        {cargando ? "Calculando…" : "Previsualizar"}
-      </button>
-    </form>
+    </EnvolturaAccesiblePasoKpi>
   );
 }

@@ -15,6 +15,14 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { fetchJsonSeguro, type RespuestaApiBase } from "@/infra/http/fetchJsonSeguro";
 import { CAMPOS_COBERTURA_CSV, type MapeoColumnasCobertura, type CampoCoberturaCsv } from "@/domain/mapeoColumnasCsv";
+import { useAccesibilidadPasoKpi } from "@/app/dashboard/kpis/_compartido/useAccesibilidadPasoKpi";
+import { EnvolturaAccesiblePasoKpi } from "@/app/dashboard/kpis/_compartido/EnvolturaAccesiblePasoKpi";
+import {
+  calcularFaseResultadoImportacionCobertura,
+  debeAnunciarNuevaFase,
+  mensajeAnuncioFaseResultadoImportacionCobertura,
+  type FaseResultadoImportacionCobertura,
+} from "@/app/dashboard/kpis/_compartido/accesibilidadPollingCoberturaKpi";
 
 interface CadenaOpcion {
   id: string;
@@ -109,6 +117,8 @@ export default function ImportadorCoberturaWizard({ cadenas }: { cadenas: Cadena
   const enviandoRef = useRef(false);
 
   const [paso, setPaso] = useState<"subir" | "revisar" | "resultado">("subir");
+  const { headingRef, anuncio, anunciar } = useAccesibilidadPasoKpi<HTMLHeadingElement>(paso);
+  const ultimaFaseAnunciadaRef = useRef<FaseResultadoImportacionCobertura | null>(null);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -171,6 +181,15 @@ export default function ImportadorCoberturaWizard({ cadenas }: { cadenas: Cadena
       if (cancelado) return;
       if (resultado.ok) {
         setEstadoProcesamiento(resultado);
+        // Anuncio accesible del resultado -- SOLO al llegar a un estado
+        // terminal (error u ok), nunca en cada respuesta del polling (ver
+        // accesibilidadPollingCoberturaKpi.ts: evita repetir el mismo
+        // anuncio cada 2.5 segundos mientras sigue pendiente).
+        const faseActual = calcularFaseResultadoImportacionCobertura(resultado);
+        if (debeAnunciarNuevaFase(ultimaFaseAnunciadaRef.current, faseActual)) {
+          ultimaFaseAnunciadaRef.current = faseActual;
+          anunciar(mensajeAnuncioFaseResultadoImportacionCobertura(faseActual));
+        }
         const terminado = resultado.estado === "ERROR" || (resultado.estado === "CONFIRMADA" && !!resultado.procesadaEn);
         if (terminado) return;
       }
@@ -185,7 +204,7 @@ export default function ImportadorCoberturaWizard({ cadenas }: { cadenas: Cadena
     return () => {
       cancelado = true;
     };
-  }, [paso, resultadoImportId]);
+  }, [paso, resultadoImportId, anunciar]);
 
   async function handleSubir(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
@@ -202,7 +221,9 @@ export default function ImportadorCoberturaWizard({ cadenas }: { cadenas: Cadena
         body: formData,
       });
       if (!resultado.ok || !resultado.importId) {
-        setError(mensajeError(resultado));
+        const mensaje = mensajeError(resultado);
+        setError(mensaje);
+        anunciar(mensaje);
         return;
       }
       setImportId(resultado.importId);
@@ -251,7 +272,9 @@ export default function ImportadorCoberturaWizard({ cadenas }: { cadenas: Cadena
         body: JSON.stringify(construirBodyConfirmar(true)),
       });
       if (!resultado.ok) {
-        setError(mensajeError(resultado));
+        const mensaje = mensajeError(resultado);
+        setError(mensaje);
+        anunciar(mensaje);
         return;
       }
       setCandidatasRetiro(resultado.candidatasRetiro ?? []);
@@ -285,12 +308,15 @@ export default function ImportadorCoberturaWizard({ cadenas }: { cadenas: Cadena
           setRetiroHash(resultado.retiroHash ?? null);
           setConfirmarRetiro(false);
         }
-        setError(mensajeError(resultado));
+        const mensaje = mensajeError(resultado);
+        setError(mensaje);
+        anunciar(mensaje);
         return;
       }
       setResultadoImportId(resultado.importId ?? importId);
       setYaConfirmadaAntes(resultado.yaConfirmada === true);
       setEstadoProcesamiento(null);
+      ultimaFaseAnunciadaRef.current = null;
       setPaso("resultado");
     } finally {
       setCargando(false);
@@ -322,375 +348,376 @@ export default function ImportadorCoberturaWizard({ cadenas }: { cadenas: Cadena
   const puedeConfirmar =
     puedeVerVistaPrevia && candidatasRetiro !== null && (estrategia === "CARGA_PARCIAL" || confirmarRetiro);
 
-  if (paso === "resultado") {
-    const terminoConError = estadoProcesamiento?.estado === "ERROR";
-    const terminoOk = estadoProcesamiento?.estado === "CONFIRMADA" && !!estadoProcesamiento.procesadaEn;
-    const siguePendiente = !terminoConError && !terminoOk;
+  const terminoConError = estadoProcesamiento?.estado === "ERROR";
+  const terminoOk = estadoProcesamiento?.estado === "CONFIRMADA" && !!estadoProcesamiento.procesadaEn;
+  const siguePendiente = !terminoConError && !terminoOk;
 
-    const mensajePrincipal = terminoConError
-      ? "La importación terminó en error."
-      : terminoOk
-        ? "Importación procesada correctamente."
-        : yaConfirmadaAntes
-          ? "Esta importación ya estaba confirmada -- procesando en segundo plano."
-          : "Importación confirmada -- procesando en segundo plano.";
+  const mensajePrincipal = terminoConError
+    ? "La importación terminó en error."
+    : terminoOk
+      ? "Importación procesada correctamente."
+      : yaConfirmadaAntes
+        ? "Esta importación ya estaba confirmada -- procesando en segundo plano."
+        : "Importación confirmada -- procesando en segundo plano.";
 
-    return (
-      <div className="flex flex-col gap-4 rounded border border-slate-200 p-4">
-        <p className={"text-sm font-medium " + (terminoConError ? "text-red-700" : "text-emerald-700")}>
-          {mensajePrincipal}
-        </p>
-        {terminoConError && estadoProcesamiento?.erroresMuestra && estadoProcesamiento.erroresMuestra.length > 0 && (
-          <div className="rounded border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-            <p className="font-medium">Motivo:</p>
-            <ul className="mt-1 list-disc pl-5">
-              {estadoProcesamiento.erroresMuestra.slice(0, 5).map((e, i) => (
-                <li key={i}>
-                  {e.numeroFila ? `Fila ${e.numeroFila}: ` : ""}
-                  {e.error}
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-        {siguePendiente && (
-          <p className="text-sm text-slate-600">
-            El procesamiento corre en segundo plano (job de fondo) -- esta pantalla se actualiza sola apenas termine. También
-            podés volver a esta página para ver el historial.
-          </p>
-        )}
-        {terminoOk && (
-          <p className="text-sm text-slate-600">
-            {estadoProcesamiento?.filasConError
-              ? `${estadoProcesamiento.filasConError} de ${estadoProcesamiento.filasDetectadas} filas tuvieron error -- revisá el detalle en el historial.`
-              : "Podés volver a esta página para subir otra importación."}
-          </p>
-        )}
-        {resultadoImportId && (
-          <>
-            <p className="text-xs text-slate-400">ID de importación: {resultadoImportId}</p>
-            <Link
-              href={`/dashboard/kpis/cobertura/importaciones/${resultadoImportId}`}
-              className="self-start text-sm text-emerald-800 underline"
-            >
-              Ver resultado por SKU →
-            </Link>
-          </>
-        )}
-        <button
-          type="button"
-          onClick={() => router.refresh()}
-          className="self-start rounded bg-slate-900 px-4 py-2 text-sm text-white"
-        >
-          Ver historial
-        </button>
-      </div>
-    );
-  }
-
-  if (paso === "subir") {
-    return (
-      <form onSubmit={handleSubir} className="flex flex-col gap-3 rounded border border-slate-200 p-4">
-        <h2 className="font-medium">1. Subir archivo CSV</h2>
-        <label className="flex flex-col gap-1 text-sm">
-          Cadena
-          <select
-            required
-            value={cadenaId}
-            onChange={(e) => setCadenaId(e.target.value)}
-            className="rounded border border-slate-300 px-3 py-2"
-          >
-            {cadenas.length === 0 && <option value="">Declará una cadena primero</option>}
-            {cadenas.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.nombre}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
-          Archivo (.csv, hasta 4 MB, hasta 10.000 filas)
-          <input
-            type="file"
-            required
-            accept=".csv,text/csv"
-            onChange={(e) => setArchivo(e.target.files?.[0] ?? null)}
-            className="rounded border border-slate-300 px-3 py-2"
-          />
-        </label>
-        {error && <p className="text-sm text-red-600">{error}</p>}
-        <button
-          type="submit"
-          disabled={cargando || cadenas.length === 0}
-          className="self-start rounded bg-slate-900 px-4 py-2 text-sm text-white disabled:opacity-50"
-        >
-          {cargando ? "Subiendo..." : "Subir y continuar"}
-        </button>
-      </form>
-    );
-  }
-
-  // paso === "revisar"
   return (
-    <div className="flex flex-col gap-6 rounded border border-slate-200 p-4">
-      <div>
-        <h2 className="font-medium">2. Revisar mapeo, estrategia y contexto de consumo</h2>
-        <p className="text-sm text-slate-600">
-          {filasDetectadas} {filasDetectadas === 1 ? "fila detectada" : "filas detectadas"}.
-        </p>
-      </div>
-
-      {muestra.length > 0 && (
-        <div className="overflow-x-auto rounded border border-slate-100">
-          <table className="min-w-full text-xs">
-            <thead className="bg-slate-50">
-              <tr>
-                {encabezados.map((h) => (
-                  <th key={h} className="whitespace-nowrap px-2 py-1 text-left font-medium text-slate-600">
-                    {h}
-                  </th>
+    <EnvolturaAccesiblePasoKpi anuncio={anuncio}>
+      {paso === "resultado" ? (
+        <div className="flex flex-col gap-4 rounded border border-slate-200 p-4">
+          <h2 ref={headingRef} tabIndex={-1} className="font-medium">
+            Resultado de la importación
+          </h2>
+          <p className={"text-sm font-medium " + (terminoConError ? "text-red-700" : "text-emerald-700")}>
+            {mensajePrincipal}
+          </p>
+          {terminoConError && estadoProcesamiento?.erroresMuestra && estadoProcesamiento.erroresMuestra.length > 0 && (
+            <div className="rounded border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+              <p className="font-medium">Motivo:</p>
+              <ul className="mt-1 list-disc pl-5">
+                {estadoProcesamiento.erroresMuestra.slice(0, 5).map((e, i) => (
+                  <li key={i}>
+                    {e.numeroFila ? `Fila ${e.numeroFila}: ` : ""}
+                    {e.error}
+                  </li>
                 ))}
-              </tr>
-            </thead>
-            <tbody>
-              {muestra.map((fila, i) => (
-                <tr key={i} className="border-t border-slate-100">
-                  {encabezados.map((h) => (
-                    <td key={h} className="whitespace-nowrap px-2 py-1 text-slate-700">
-                      {fila[h]}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+              </ul>
+            </div>
+          )}
+          {siguePendiente && (
+            <p className="text-sm text-slate-600">
+              El procesamiento corre en segundo plano (job de fondo) -- esta pantalla se actualiza sola apenas termine. También
+              podés volver a esta página para ver el historial.
+            </p>
+          )}
+          {terminoOk && (
+            <p className="text-sm text-slate-600">
+              {estadoProcesamiento?.filasConError
+                ? `${estadoProcesamiento.filasConError} de ${estadoProcesamiento.filasDetectadas} filas tuvieron error -- revisá el detalle en el historial.`
+                : "Podés volver a esta página para subir otra importación."}
+            </p>
+          )}
+          {resultadoImportId && (
+            <>
+              <p className="text-xs text-slate-400">ID de importación: {resultadoImportId}</p>
+              <Link
+                href={`/dashboard/kpis/cobertura/importaciones/${resultadoImportId}`}
+                className="self-start text-sm text-emerald-800 underline"
+              >
+                Ver resultado por SKU →
+              </Link>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={() => router.refresh()}
+            className="self-start rounded bg-slate-900 px-4 py-2 text-sm text-white"
+          >
+            Ver historial
+          </button>
         </div>
-      )}
-
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {CAMPOS_COBERTURA_CSV.map((def) => (
-          <label key={def.campo} className="flex flex-col gap-1 text-sm">
-            {def.etiqueta}
+      ) : paso === "subir" ? (
+        <form onSubmit={handleSubir} className="flex flex-col gap-3 rounded border border-slate-200 p-4">
+          <h2 className="font-medium">1. Subir archivo CSV</h2>
+          <label className="flex flex-col gap-1 text-sm">
+            Cadena
             <select
-              value={mapeo[def.campo] ?? ""}
-              onChange={(e) => actualizarMapeo(def.campo, e.target.value)}
+              required
+              value={cadenaId}
+              onChange={(e) => setCadenaId(e.target.value)}
               className="rounded border border-slate-300 px-3 py-2"
             >
-              <option value="">-- Elegir columna --</option>
-              {encabezados.map((h) => (
-                <option key={h} value={h}>
-                  {h}
+              {cadenas.length === 0 && <option value="">Declará una cadena primero</option>}
+              {cadenas.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.nombre}
                 </option>
               ))}
             </select>
           </label>
-        ))}
-      </div>
+          <label className="flex flex-col gap-1 text-sm">
+            Archivo (.csv, hasta 4 MB, hasta 10.000 filas)
+            <input
+              type="file"
+              required
+              accept=".csv,text/csv"
+              onChange={(e) => setArchivo(e.target.files?.[0] ?? null)}
+              className="rounded border border-slate-300 px-3 py-2"
+            />
+          </label>
+          {error && <p className="text-sm text-red-600">{error}</p>}
+          <button
+            type="submit"
+            disabled={cargando || cadenas.length === 0}
+            className="self-start rounded bg-slate-900 px-4 py-2 text-sm text-white disabled:opacity-50"
+          >
+            {cargando ? "Subiendo..." : "Subir y continuar"}
+          </button>
+        </form>
+      ) : (
+        // paso === "revisar"
+        <div className="flex flex-col gap-6 rounded border border-slate-200 p-4">
+          <div>
+            <h2 ref={headingRef} tabIndex={-1} className="font-medium">
+              2. Revisar mapeo, estrategia y contexto de consumo
+            </h2>
+            <p className="text-sm text-slate-600">
+              {filasDetectadas} {filasDetectadas === 1 ? "fila detectada" : "filas detectadas"}.
+            </p>
+          </div>
 
-      {columnasSospechosas.length > 0 && (
-        <div className="flex flex-col gap-2 rounded border border-amber-300 bg-amber-50 p-3">
-          <p className="text-sm font-medium text-amber-800">
-            Estas columnas del archivo parecen traer la fuente o el período del consumo -- pero acá se piden una sola vez más
-            abajo, no por fila. Marcá cada una para confirmar que las revisaste.
-          </p>
-          {columnasSospechosas.map((c) => (
-            <label key={c.encabezado} className="flex items-center gap-2 text-sm text-amber-900">
+          {muestra.length > 0 && (
+            <div className="overflow-x-auto rounded border border-slate-100">
+              <table className="min-w-full text-xs">
+                <thead className="bg-slate-50">
+                  <tr>
+                    {encabezados.map((h) => (
+                      <th key={h} className="whitespace-nowrap px-2 py-1 text-left font-medium text-slate-600">
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {muestra.map((fila, i) => (
+                    <tr key={i} className="border-t border-slate-100">
+                      {encabezados.map((h) => (
+                        <td key={h} className="whitespace-nowrap px-2 py-1 text-slate-700">
+                          {fila[h]}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {CAMPOS_COBERTURA_CSV.map((def) => (
+              <label key={def.campo} className="flex flex-col gap-1 text-sm">
+                {def.etiqueta}
+                <select
+                  value={mapeo[def.campo] ?? ""}
+                  onChange={(e) => actualizarMapeo(def.campo, e.target.value)}
+                  className="rounded border border-slate-300 px-3 py-2"
+                >
+                  <option value="">-- Elegir columna --</option>
+                  {encabezados.map((h) => (
+                    <option key={h} value={h}>
+                      {h}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </div>
+
+          {columnasSospechosas.length > 0 && (
+            <div className="flex flex-col gap-2 rounded border border-amber-300 bg-amber-50 p-3">
+              <p className="text-sm font-medium text-amber-800">
+                Estas columnas del archivo parecen traer la fuente o el período del consumo -- pero acá se piden una sola vez más
+                abajo, no por fila. Marcá cada una para confirmar que las revisaste.
+              </p>
+              {columnasSospechosas.map((c) => (
+                <label key={c.encabezado} className="flex items-center gap-2 text-sm text-amber-900">
+                  <input
+                    type="checkbox"
+                    checked={columnasReconocidas.has(c.encabezado)}
+                    onChange={() => alternarColumnaSospechosa(c.encabezado)}
+                  />
+                  &quot;{c.encabezado}&quot; ({c.campo === "fuenteConsumo" ? "fuente de consumo" : "período de consumo"}) -- la voy a
+                  ignorar, ya la completo abajo.
+                </label>
+              ))}
+            </div>
+          )}
+
+          <div className="flex flex-col gap-3">
+            <h3 className="text-sm font-medium text-slate-700">
+              Fuente y período de referencia del consumo (una sola vez, aplica a todas las filas de este archivo)
+            </h3>
+            <label className="flex flex-col gap-1 text-sm">
+              Fuente del consumo (ej. &quot;ERP mayo 2026&quot;)
               <input
-                type="checkbox"
-                checked={columnasReconocidas.has(c.encabezado)}
-                onChange={() => alternarColumnaSospechosa(c.encabezado)}
+                type="text"
+                value={fuenteConsumo}
+                onChange={(e) => setFuenteConsumo(e.target.value)}
+                className="rounded border border-slate-300 px-3 py-2"
               />
-              &quot;{c.encabezado}&quot; ({c.campo === "fuenteConsumo" ? "fuente de consumo" : "período de consumo"}) -- la voy a
-              ignorar, ya la completo abajo.
             </label>
-          ))}
-        </div>
-      )}
-
-      <div className="flex flex-col gap-3">
-        <h3 className="text-sm font-medium text-slate-700">
-          Fuente y período de referencia del consumo (una sola vez, aplica a todas las filas de este archivo)
-        </h3>
-        <label className="flex flex-col gap-1 text-sm">
-          Fuente del consumo (ej. &quot;ERP mayo 2026&quot;)
-          <input
-            type="text"
-            value={fuenteConsumo}
-            onChange={(e) => setFuenteConsumo(e.target.value)}
-            className="rounded border border-slate-300 px-3 py-2"
-          />
-        </label>
-        <div className="flex gap-3">
-          <label className="flex flex-1 flex-col gap-1 text-sm">
-            Período de referencia -- inicio
-            <input
-              type="date"
-              value={periodoInicio}
-              onChange={(e) => setPeriodoInicio(e.target.value)}
-              className="rounded border border-slate-300 px-3 py-2"
-            />
-          </label>
-          <label className="flex flex-1 flex-col gap-1 text-sm">
-            Período de referencia -- fin
-            <input
-              type="date"
-              value={periodoFin}
-              onChange={(e) => setPeriodoFin(e.target.value)}
-              className="rounded border border-slate-300 px-3 py-2"
-            />
-          </label>
-        </div>
-        <p className="text-xs text-slate-500">
-          Si el archivo mezcla fuentes o períodos distintos, dividilo en archivos separados antes de importar.
-        </p>
-      </div>
-
-      <div className="flex flex-col gap-3">
-        <h3 className="text-sm font-medium text-slate-700">Estrategia</h3>
-        <div className="flex flex-col gap-2 text-sm">
-          <label className="flex items-start gap-2">
-            <input
-              type="radio"
-              name="estrategia"
-              checked={estrategia === "CARGA_PARCIAL"}
-              onChange={() => {
-                setEstrategia("CARGA_PARCIAL");
-                setCandidatasRetiro(null);
-                setRetiroHash(null);
-              }}
-            />
-            <span>
-              <strong>Carga parcial</strong> -- agrega o corrige solo lo que trae el archivo. Nunca retira nada.
-            </span>
-          </label>
-          <label className="flex items-start gap-2">
-            <input
-              type="radio"
-              name="estrategia"
-              checked={estrategia === "REEMPLAZO_ALCANCE"}
-              onChange={() => {
-                setEstrategia("REEMPLAZO_ALCANCE");
-                setCandidatasRetiro(null);
-                setRetiroHash(null);
-              }}
-            />
-            <span>
-              <strong>Reemplazo de alcance (corrección)</strong> -- retira lo que estaba vigente dentro de un rango de fechas y
-              ubicaciones que este archivo no vuelve a traer.
-            </span>
-          </label>
-        </div>
-
-        {estrategia === "REEMPLAZO_ALCANCE" && (
-          <div className="flex flex-col gap-3 rounded border border-slate-200 p-3">
             <div className="flex gap-3">
               <label className="flex flex-1 flex-col gap-1 text-sm">
-                Alcance -- fecha de corte desde
+                Período de referencia -- inicio
                 <input
                   type="date"
-                  value={alcanceInicio}
-                  onChange={(e) => {
-                    setAlcanceInicio(e.target.value);
-                    setCandidatasRetiro(null);
-                    setRetiroHash(null);
-                  }}
+                  value={periodoInicio}
+                  onChange={(e) => setPeriodoInicio(e.target.value)}
                   className="rounded border border-slate-300 px-3 py-2"
                 />
               </label>
               <label className="flex flex-1 flex-col gap-1 text-sm">
-                Alcance -- fecha de corte hasta
+                Período de referencia -- fin
                 <input
                   type="date"
-                  value={alcanceFin}
-                  onChange={(e) => {
-                    setAlcanceFin(e.target.value);
-                    setCandidatasRetiro(null);
-                    setRetiroHash(null);
-                  }}
+                  value={periodoFin}
+                  onChange={(e) => setPeriodoFin(e.target.value)}
                   className="rounded border border-slate-300 px-3 py-2"
                 />
               </label>
             </div>
-            <label className="flex flex-col gap-1 text-sm">
-              Ubicaciones incluidas en el alcance (separadas por coma)
-              <input
-                type="text"
-                placeholder="LIMA, AREQUIPA"
-                value={alcanceUbicacionesTexto}
-                onChange={(e) => {
-                  setAlcanceUbicacionesTexto(e.target.value);
-                  setCandidatasRetiro(null);
-                  setRetiroHash(null);
-                }}
-                className="rounded border border-slate-300 px-3 py-2"
-              />
-            </label>
             <p className="text-xs text-slate-500">
-              Solo se retira lo que esté vigente en este rango de fechas Y en una de estas ubicaciones. Una ubicación vigente
-              que no esté en esta lista nunca se toca, aunque su fecha caiga en el rango.
+              Si el archivo mezcla fuentes o períodos distintos, dividilo en archivos separados antes de importar.
             </p>
           </div>
-        )}
-      </div>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+          <div className="flex flex-col gap-3">
+            <h3 className="text-sm font-medium text-slate-700">Estrategia</h3>
+            <div className="flex flex-col gap-2 text-sm">
+              <label className="flex items-start gap-2">
+                <input
+                  type="radio"
+                  name="estrategia"
+                  checked={estrategia === "CARGA_PARCIAL"}
+                  onChange={() => {
+                    setEstrategia("CARGA_PARCIAL");
+                    setCandidatasRetiro(null);
+                    setRetiroHash(null);
+                  }}
+                />
+                <span>
+                  <strong>Carga parcial</strong> -- agrega o corrige solo lo que trae el archivo. Nunca retira nada.
+                </span>
+              </label>
+              <label className="flex items-start gap-2">
+                <input
+                  type="radio"
+                  name="estrategia"
+                  checked={estrategia === "REEMPLAZO_ALCANCE"}
+                  onChange={() => {
+                    setEstrategia("REEMPLAZO_ALCANCE");
+                    setCandidatasRetiro(null);
+                    setRetiroHash(null);
+                  }}
+                />
+                <span>
+                  <strong>Reemplazo de alcance (corrección)</strong> -- retira lo que estaba vigente dentro de un rango de fechas y
+                  ubicaciones que este archivo no vuelve a traer.
+                </span>
+              </label>
+            </div>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          onClick={handleVerVistaPrevia}
-          disabled={cargando || !puedeVerVistaPrevia}
-          className="rounded border border-slate-300 px-4 py-2 text-sm disabled:opacity-50"
-        >
-          {cargando ? "Calculando..." : estrategia === "REEMPLAZO_ALCANCE" ? "Ver vista previa del retiro" : "Ver vista previa"}
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setPaso("subir");
-            setImportId(null);
-          }}
-          className="text-sm text-slate-500 underline"
-        >
-          Subir otro archivo
-        </button>
-      </div>
+            {estrategia === "REEMPLAZO_ALCANCE" && (
+              <div className="flex flex-col gap-3 rounded border border-slate-200 p-3">
+                <div className="flex gap-3">
+                  <label className="flex flex-1 flex-col gap-1 text-sm">
+                    Alcance -- fecha de corte desde
+                    <input
+                      type="date"
+                      value={alcanceInicio}
+                      onChange={(e) => {
+                        setAlcanceInicio(e.target.value);
+                        setCandidatasRetiro(null);
+                        setRetiroHash(null);
+                      }}
+                      className="rounded border border-slate-300 px-3 py-2"
+                    />
+                  </label>
+                  <label className="flex flex-1 flex-col gap-1 text-sm">
+                    Alcance -- fecha de corte hasta
+                    <input
+                      type="date"
+                      value={alcanceFin}
+                      onChange={(e) => {
+                        setAlcanceFin(e.target.value);
+                        setCandidatasRetiro(null);
+                        setRetiroHash(null);
+                      }}
+                      className="rounded border border-slate-300 px-3 py-2"
+                    />
+                  </label>
+                </div>
+                <label className="flex flex-col gap-1 text-sm">
+                  Ubicaciones incluidas en el alcance (separadas por coma)
+                  <input
+                    type="text"
+                    placeholder="LIMA, AREQUIPA"
+                    value={alcanceUbicacionesTexto}
+                    onChange={(e) => {
+                      setAlcanceUbicacionesTexto(e.target.value);
+                      setCandidatasRetiro(null);
+                      setRetiroHash(null);
+                    }}
+                    className="rounded border border-slate-300 px-3 py-2"
+                  />
+                </label>
+                <p className="text-xs text-slate-500">
+                  Solo se retira lo que esté vigente en este rango de fechas Y en una de estas ubicaciones. Una ubicación vigente
+                  que no esté en esta lista nunca se toca, aunque su fecha caiga en el rango.
+                </p>
+              </div>
+            )}
+          </div>
 
-      {candidatasRetiro !== null && estrategia === "REEMPLAZO_ALCANCE" && (
-        <div className="flex flex-col gap-3 rounded border border-red-200 bg-red-50 p-3">
-          <p className="text-sm font-medium text-red-800">
-            {candidatasRetiro.length === 0
-              ? "No hay ningún registro vigente en este alcance que el archivo no vuelva a traer -- no se retira nada."
-              : `Se van a retirar ${candidatasRetiro.length} ${candidatasRetiro.length === 1 ? "registro vigente" : "registros vigentes"} que este archivo no trae:`}
-          </p>
-          {candidatasRetiro.length > 0 && (
-            <ul className="max-h-48 overflow-y-auto text-xs text-red-900">
-              {candidatasRetiro.map((c) => (
-                <li key={c.id} className="border-t border-red-100 py-1 first:border-t-0">
-                  {c.sku} · {c.ubicacion} · {formatearFecha(c.fechaCorte)}
-                </li>
-              ))}
-            </ul>
+          {error && <p className="text-sm text-red-600">{error}</p>}
+
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={handleVerVistaPrevia}
+              disabled={cargando || !puedeVerVistaPrevia}
+              className="rounded border border-slate-300 px-4 py-2 text-sm disabled:opacity-50"
+            >
+              {cargando ? "Calculando..." : estrategia === "REEMPLAZO_ALCANCE" ? "Ver vista previa del retiro" : "Ver vista previa"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPaso("subir");
+                setImportId(null);
+              }}
+              className="text-sm text-slate-500 underline"
+            >
+              Subir otro archivo
+            </button>
+          </div>
+
+          {candidatasRetiro !== null && estrategia === "REEMPLAZO_ALCANCE" && (
+            <div className="flex flex-col gap-3 rounded border border-red-200 bg-red-50 p-3">
+              <p className="text-sm font-medium text-red-800">
+                {candidatasRetiro.length === 0
+                  ? "No hay ningún registro vigente en este alcance que el archivo no vuelva a traer -- no se retira nada."
+                  : `Se van a retirar ${candidatasRetiro.length} ${candidatasRetiro.length === 1 ? "registro vigente" : "registros vigentes"} que este archivo no trae:`}
+              </p>
+              {candidatasRetiro.length > 0 && (
+                <ul className="max-h-48 overflow-y-auto text-xs text-red-900">
+                  {candidatasRetiro.map((c) => (
+                    <li key={c.id} className="border-t border-red-100 py-1 first:border-t-0">
+                      {c.sku} · {c.ubicacion} · {formatearFecha(c.fechaCorte)}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {candidatasRetiro.length > 0 && (
+                <label className="flex items-center gap-2 text-sm text-red-900">
+                  <input type="checkbox" checked={confirmarRetiro} onChange={(e) => setConfirmarRetiro(e.target.checked)} />
+                  Revisé esta lista y confirmo que se retiren estos registros.
+                </label>
+              )}
+            </div>
           )}
-          {candidatasRetiro.length > 0 && (
-            <label className="flex items-center gap-2 text-sm text-red-900">
-              <input type="checkbox" checked={confirmarRetiro} onChange={(e) => setConfirmarRetiro(e.target.checked)} />
-              Revisé esta lista y confirmo que se retiren estos registros.
-            </label>
+
+          {candidatasRetiro !== null && (
+            <button
+              type="button"
+              onClick={handleConfirmar}
+              disabled={cargando || !puedeConfirmar}
+              className="self-start rounded bg-slate-900 px-4 py-2 text-sm text-white disabled:opacity-50"
+            >
+              {cargando ? "Confirmando..." : "3. Confirmar importación"}
+            </button>
           )}
         </div>
       )}
-
-      {candidatasRetiro !== null && (
-        <button
-          type="button"
-          onClick={handleConfirmar}
-          disabled={cargando || !puedeConfirmar}
-          className="self-start rounded bg-slate-900 px-4 py-2 text-sm text-white disabled:opacity-50"
-        >
-          {cargando ? "Confirmando..." : "3. Confirmar importación"}
-        </button>
-      )}
-    </div>
+    </EnvolturaAccesiblePasoKpi>
   );
 }
