@@ -210,6 +210,24 @@ export async function requireInvestigadorRuta(
   return resultado;
 }
 
+/** Exige una sesion de plataforma vigente Y rol CURADOR_METODOLOGICO (P1,
+ * flujo seguro de PreguntaSugerida) -- mismo patron exacto que
+ * requireInvestigadorRuta() de arriba. Administradores e investigadores
+ * NUNCA obtienen acceso implicito de curador por esta via: el chequeo es
+ * un === estricto contra "CURADOR_METODOLOGICO", nunca "rol !==
+ * INVESTIGADOR". Usar en toda ruta de /api/plataforma/preguntas-sugeridas
+ * antes de cualquier lectura o transicion de PreguntaSugerida. */
+export async function requireCuradorMetodologicoRuta(
+  cliente: ClienteSql = prisma,
+): Promise<ResultadoSesionPlataforma> {
+  const resultado = await requireSesionPlataformaRuta(cliente);
+  if ("respuesta" in resultado) return resultado;
+  if (resultado.sesion.rol !== "CURADOR_METODOLOGICO") {
+    return { respuesta: NO_AUTORIZADO_PLATAFORMA_RESPUESTA() };
+  }
+  return resultado;
+}
+
 // Equivalentes para Server Components (paginas RF20 de PR 8) -- mismo
 // patron que requireSessionOrRedirect()/requireAdminOrRedirect() en
 // src/infra/auth/session.ts (el actor tenant): un Server Component no
@@ -255,5 +273,22 @@ export async function requireInvestigadorOrRedirect(
 ): Promise<SesionPlataformaValida> {
   const sesion = await requireSesionPlataformaOrRedirect(rutaSinSesion);
   if (sesion.rol !== "INVESTIGADOR") redirect(rutaNoAutorizado);
+  return sesion;
+}
+
+/** Equivalente a requireCuradorMetodologicoRuta() para Server Components
+ * (P1) -- mismo patron exacto que requireInvestigadorOrRedirect() de
+ * arriba. "/plataforma/curaduria" es el area exclusiva del rol
+ * CURADOR_METODOLOGICO; un ADMINISTRADOR_PLATAFORMA o INVESTIGADOR con
+ * sesion vigente pero rol incorrecto nunca entra -- se redirige al mismo
+ * destino que un usuario SIN sesion no deberia alcanzar por accidente
+ * (rutaNoAutorizado por defecto es la pantalla RF20, que es a lo que esos
+ * dos roles SI tienen acceso), nunca se le concede el area de curaduria. */
+export async function requireCuradorMetodologicoOrRedirect(
+  rutaNoAutorizado = "/plataforma/rf20/cuestionarios",
+  rutaSinSesion = "/plataforma/login",
+): Promise<SesionPlataformaValida> {
+  const sesion = await requireSesionPlataformaOrRedirect(rutaSinSesion);
+  if (sesion.rol !== "CURADOR_METODOLOGICO") redirect(rutaNoAutorizado);
   return sesion;
 }

@@ -290,6 +290,74 @@ describe("requireInvestigadorRuta", () => {
   });
 });
 
+// P1 (flujo seguro de PreguntaSugerida) -- mismo patron exacto que
+// requireInvestigadorRuta() de arriba: un === estricto contra
+// "CURADOR_METODOLOGICO", nunca un "!==" contra otro rol.
+describe("requireCuradorMetodologicoRuta", () => {
+  it("INVESTIGADOR -- 403, nunca obtiene acceso implicito de curador", async () => {
+    const config = await import("@/auth.config.plataforma");
+    cookieTokenActual = await config.crearTokenSesionPlataforma({
+      usuarioId: "investigador-1",
+      rol: "INVESTIGADOR",
+      sessionVersion: 1,
+    });
+    const cliente = {
+      $queryRaw: vi.fn().mockResolvedValue([{ activo: true, rol: "INVESTIGADOR", sessionVersion: 1 }]),
+    } as never;
+    const { requireCuradorMetodologicoRuta } = await import("../sessionPlataforma");
+
+    const resultado = await requireCuradorMetodologicoRuta(cliente);
+
+    expect("respuesta" in resultado).toBe(true);
+    if ("respuesta" in resultado) expect(resultado.respuesta.status).toBe(403);
+  });
+
+  it("ADMINISTRADOR_PLATAFORMA -- 403, nunca obtiene acceso implicito de curador", async () => {
+    const config = await import("@/auth.config.plataforma");
+    cookieTokenActual = await config.crearTokenSesionPlataforma({
+      usuarioId: "admin-1",
+      rol: "ADMINISTRADOR_PLATAFORMA",
+      sessionVersion: 1,
+    });
+    const cliente = {
+      $queryRaw: vi.fn().mockResolvedValue([{ activo: true, rol: "ADMINISTRADOR_PLATAFORMA", sessionVersion: 1 }]),
+    } as never;
+    const { requireCuradorMetodologicoRuta } = await import("../sessionPlataforma");
+
+    const resultado = await requireCuradorMetodologicoRuta(cliente);
+
+    expect("respuesta" in resultado).toBe(true);
+    if ("respuesta" in resultado) expect(resultado.respuesta.status).toBe(403);
+  });
+
+  it("CURADOR_METODOLOGICO con sesion vigente -- devuelve la sesion", async () => {
+    const config = await import("@/auth.config.plataforma");
+    cookieTokenActual = await config.crearTokenSesionPlataforma({
+      usuarioId: "curador-1",
+      rol: "CURADOR_METODOLOGICO",
+      sessionVersion: 1,
+    });
+    const cliente = {
+      $queryRaw: vi.fn().mockResolvedValue([{ activo: true, rol: "CURADOR_METODOLOGICO", sessionVersion: 1 }]),
+    } as never;
+    const { requireCuradorMetodologicoRuta } = await import("../sessionPlataforma");
+
+    const resultado = await requireCuradorMetodologicoRuta(cliente);
+
+    expect("sesion" in resultado && resultado.sesion.rol).toBe("CURADOR_METODOLOGICO");
+  });
+
+  it("sin sesion vigente -- 401, no 403 (no llega a evaluar el rol)", async () => {
+    const cliente = { $queryRaw: vi.fn() } as never;
+    const { requireCuradorMetodologicoRuta } = await import("../sessionPlataforma");
+
+    const resultado = await requireCuradorMetodologicoRuta(cliente);
+
+    expect("respuesta" in resultado).toBe(true);
+    if ("respuesta" in resultado) expect(resultado.respuesta.status).toBe(401);
+  });
+});
+
 describe("requireSesionPlataformaOrRedirect", () => {
   it("sin cookie -- redirige a /plataforma/login antes de tocar Postgres", async () => {
     const { requireSesionPlataformaOrRedirect } = await import("../sessionPlataforma");
@@ -410,5 +478,58 @@ describe("requireInvestigadorOrRedirect", () => {
     const { requireInvestigadorOrRedirect } = await import("../sessionPlataforma");
 
     await expect(requireInvestigadorOrRedirect()).rejects.toThrow("REDIRECT:/plataforma/login");
+  });
+});
+
+// P1 (flujo seguro de PreguntaSugerida) -- mismo patron de pruebas que
+// requireInvestigadorOrRedirect() de arriba, para el guard de Server
+// Components del area exclusiva del curador.
+describe("requireCuradorMetodologicoOrRedirect", () => {
+  it("INVESTIGADOR con sesion vigente -- redirige a /plataforma/rf20/cuestionarios por defecto, nunca entra al area de curaduria", async () => {
+    const config = await import("@/auth.config.plataforma");
+    cookieTokenActual = await config.crearTokenSesionPlataforma({
+      usuarioId: "investigador-1",
+      rol: "INVESTIGADOR",
+      sessionVersion: 1,
+    });
+    prismaQueryRawMock.mockResolvedValue([{ activo: true, rol: "INVESTIGADOR", sessionVersion: 1 }]);
+    const { requireCuradorMetodologicoOrRedirect } = await import("../sessionPlataforma");
+
+    await expect(requireCuradorMetodologicoOrRedirect()).rejects.toThrow("REDIRECT:/plataforma/rf20/cuestionarios");
+  });
+
+  it("ADMINISTRADOR_PLATAFORMA con sesion vigente -- tampoco obtiene acceso implicito, redirige", async () => {
+    const config = await import("@/auth.config.plataforma");
+    cookieTokenActual = await config.crearTokenSesionPlataforma({
+      usuarioId: "admin-1",
+      rol: "ADMINISTRADOR_PLATAFORMA",
+      sessionVersion: 1,
+    });
+    prismaQueryRawMock.mockResolvedValue([{ activo: true, rol: "ADMINISTRADOR_PLATAFORMA", sessionVersion: 1 }]);
+    const { requireCuradorMetodologicoOrRedirect } = await import("../sessionPlataforma");
+
+    await expect(requireCuradorMetodologicoOrRedirect()).rejects.toThrow("REDIRECT:/plataforma/rf20/cuestionarios");
+  });
+
+  it("CURADOR_METODOLOGICO con sesion vigente -- devuelve la sesion, no redirige", async () => {
+    const config = await import("@/auth.config.plataforma");
+    cookieTokenActual = await config.crearTokenSesionPlataforma({
+      usuarioId: "curador-1",
+      rol: "CURADOR_METODOLOGICO",
+      sessionVersion: 1,
+    });
+    prismaQueryRawMock.mockResolvedValue([{ activo: true, rol: "CURADOR_METODOLOGICO", sessionVersion: 1 }]);
+    const { requireCuradorMetodologicoOrRedirect } = await import("../sessionPlataforma");
+
+    const sesion = await requireCuradorMetodologicoOrRedirect();
+
+    expect(sesion.rol).toBe("CURADOR_METODOLOGICO");
+    expect(redirectMock).not.toHaveBeenCalled();
+  });
+
+  it("sin sesion -- redirige a /plataforma/login, no al rutaNoAutorizado (no llega a evaluar el rol)", async () => {
+    const { requireCuradorMetodologicoOrRedirect } = await import("../sessionPlataforma");
+
+    await expect(requireCuradorMetodologicoOrRedirect()).rejects.toThrow("REDIRECT:/plataforma/login");
   });
 });
