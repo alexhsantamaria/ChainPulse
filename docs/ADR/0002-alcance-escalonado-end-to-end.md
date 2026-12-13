@@ -1,7 +1,17 @@
 # ADR-0002 — Reconciliación con la especificación end-to-end y hoja de ruta escalonada
 
 Fecha: 2026-09-12
-Estado: Aceptado — decisiones confirmadas por Alex el 2026-09-12 (ver sección "Decisiones confirmadas por Alex").
+Estado: Aceptado — vigencia parcial; hoja de ruta histórica reemplazada
+
+> **Nota de vigencia (2026-12-13).** Este ADR continúa vigente para sus
+> decisiones arquitectónicas y principios de diseño (monolito modular,
+> motor puro y determinístico, vocabulario y desarrollo escalonado). Su tabla
+> de incrementos y sus afirmaciones sobre trabajo futuro son históricas y ya
+> no constituyen la hoja de ruta operativa. Para alcance y estado actual,
+> consultar `MVP-DEFINITIVO.md`, `PLAN-DE-TRABAJO.md` y
+> `docs/engineering/auditoria-general-deuda-tecnica-post-pr78-2026-12-12.md`.
+> Esta nota no revoca las decisiones originales ni modifica retrospectivamente
+> el contexto registrado en el ADR.
 
 ## Contexto
 
