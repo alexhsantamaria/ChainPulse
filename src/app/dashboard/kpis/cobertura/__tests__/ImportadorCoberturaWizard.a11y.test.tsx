@@ -153,7 +153,9 @@ describe("ImportadorCoberturaWizard -- accesibilidad (foco + anuncios)", () => {
       fireEvent.click(botonConfirmar);
 
       const encabezadoResultado = await screen.findByRole("heading", { name: "Resultado de la importación" });
-      expect(document.activeElement).toBe(encabezadoResultado);
+      await waitFor(() => {
+        expect(document.activeElement).toBe(encabezadoResultado);
+      });
 
       // En cuanto el PRIMER poll "pendiente" se resolvio (4ta llamada
       // total), la region viva sigue vacia -- "pendiente" nunca anuncia
