@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { desbloquearDetalle, obtenerResultado } from "@/lib/evaluacionExpres/api";
+import FormularioPreguntaSugerida from "./FormularioPreguntaSugerida";
 import { etiquetaDimension, etiquetaEstadoEvidencia, mensajeError } from "@/lib/evaluacionExpres/etiquetas";
 import {
   TEXTO_CONSENTIMIENTO_DIAGNOSTICO,
@@ -138,6 +139,8 @@ export default function ResultadoForm({ evaluacionId }: { evaluacionId: string }
             Ver diagnóstico completo
           </button>
         ))}
+
+      <FormularioPreguntaSugerida evaluacionId={evaluacionId} />
 
       <Link href="/" className="text-center text-sm text-slate-500 underline">
         Volver a la página principal
