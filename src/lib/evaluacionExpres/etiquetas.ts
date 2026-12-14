@@ -4,6 +4,7 @@
 // ingles/mayusculas; "statement"/"nextCheck" ya llegan en español desde
 // el motor v2, asi que esto solo traduce lo que llega como codigo).
 import type { DimensionDiagnosticoV2, EstadoEvidenciaV2 } from "./tipos";
+import type { RazonPreguntaSugerida } from "./preguntaSugerida";
 
 export const ETIQUETA_DIMENSION: Record<DimensionDiagnosticoV2, string> = {
   ALINEACION: "Alineación",
@@ -27,6 +28,24 @@ export function etiquetaEstadoEvidencia(estado: EstadoEvidenciaV2): string {
   return ETIQUETA_ESTADO_EVIDENCIA[estado];
 }
 
+// Incremento 6 (Investigacion/S13, I6-01/I6-02) -- etiquetas en
+// espanol para el catalogo cerrado de razones de PreguntaSugerida
+// (RazonPreguntaSugerida viene de ./preguntaSugerida.ts, que a su vez
+// lo deriva del esquema Zod vigente de POST /api/question-suggestions
+// -- nunca un catalogo redefinido por separado aqui).
+export const ETIQUETA_RAZON_PREGUNTA_SUGERIDA: Record<RazonPreguntaSugerida, string> = {
+  RIESGO: "Riesgo",
+  DEPENDENCIA: "Dependencia",
+  COORDINACION: "Coordinación",
+  DESEMPENO: "Desempeño",
+  SECTOR: "Sector",
+  OTRA: "Otra",
+};
+
+export function etiquetaRazonPreguntaSugerida(razon: RazonPreguntaSugerida): string {
+  return ETIQUETA_RAZON_PREGUNTA_SUGERIDA[razon];
+}
+
 // Aparte del mapa (no como ETIQUETA_ERROR_API.ERROR_INTERNO): con
 // noUncheckedIndexedAccess, hasta el acceso por clave literal a un
 // Record<string, string> se tipa "string | undefined", asi que el
@@ -47,6 +66,10 @@ const ETIQUETA_ERROR_API: Record<string, string> = {
   PREGUNTAS_INCOMPLETAS: "Todavía faltan preguntas por responder.",
   SIN_CONEXION: "No pudimos conectar con el servidor. Revisa tu conexión e intenta de nuevo.",
   ERROR_INTERNO: MENSAJE_ERROR_GENERICO,
+  // Incremento 6 (Investigacion/S13, I6-01/I6-02) -- codigos propios de
+  // POST /api/question-suggestions (contrato ya vigente del PR5).
+  CUERPO_INVALIDO: "Algunos datos de tu sugerencia no son válidos. Revísala e intenta de nuevo.",
+  CUERPO_DEMASIADO_GRANDE: "Tu sugerencia es demasiado extensa. Resúmela e intenta de nuevo.",
 };
 
 export function mensajeError(codigo: string): string {

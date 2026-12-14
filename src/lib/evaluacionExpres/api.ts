@@ -11,6 +11,7 @@ import type {
   HallazgoMacro,
   PreguntaPublica,
 } from "./tipos";
+import type { CrearSugerenciaPreguntaInput } from "@/app/api/question-suggestions/schema";
 
 export interface RespuestaApiError {
   ok: false;
@@ -121,6 +122,26 @@ export interface RespuestaDesbloqueo {
 
 export function desbloquearDetalle(evaluacionId: string, datos: DatosDesbloqueo) {
   return pedir<RespuestaDesbloqueo>(`/api/public/evaluations/${evaluacionId}/unlock`, {
+    method: "POST",
+    headers: encabezadosJson,
+    body: JSON.stringify(datos),
+  });
+}
+
+// Incremento 6 (Investigacion/S13, I6-01/I6-02) -- envoltorio tipado
+// sobre POST /api/question-suggestions (contrato YA VIGENTE desde el
+// PR5 de Incremento 6, sin cambios aqui). CrearSugerenciaPreguntaInput
+// viene del mismo esquema Zod que valida en el servidor
+// (src/app/api/question-suggestions/schema.ts) -- nunca un tipo
+// redefinido por separado.
+export interface RespuestaSugerenciaPregunta {
+  ok: true;
+  id: string;
+  estado: string;
+}
+
+export function crearSugerenciaPregunta(datos: CrearSugerenciaPreguntaInput) {
+  return pedir<RespuestaSugerenciaPregunta>("/api/question-suggestions", {
     method: "POST",
     headers: encabezadosJson,
     body: JSON.stringify(datos),
