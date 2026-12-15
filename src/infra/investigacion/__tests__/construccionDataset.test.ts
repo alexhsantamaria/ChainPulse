@@ -375,6 +375,7 @@ describe("construirODecidirPublicacion", () => {
         .mockResolvedValueOnce([]) // siguiente lote: nada nuevo
         .mockResolvedValueOnce([]) // I6-12: evaluaciones_expres_v2 (vacio)
         .mockResolvedValueOnce([]) // I6-13: respuestas (vacio)
+        .mockResolvedValueOnce([]) // I6-15: pares de mapa (vacio)
         ,
       datasetVersion: {
         update: vi.fn().mockResolvedValue(undefined),
@@ -414,7 +415,8 @@ describe("construirODecidirPublicacion", () => {
         .mockResolvedValueOnce([{ evaluacionExpresV2Id: "e6", aceptado: true, retiradoEn: null }]) // consentimientos
         .mockResolvedValueOnce([]) // lote 2: ya no queda nada
         .mockResolvedValueOnce([]) // I6-12: evaluaciones_expres_v2 (vacio)
-        .mockResolvedValueOnce([]), // I6-13: respuestas (vacio)
+        .mockResolvedValueOnce([]) // I6-13: respuestas (vacio)
+        .mockResolvedValueOnce([]), // I6-15: pares de mapa (vacio)
       datasetVersion: {
         update: vi.fn().mockResolvedValue(undefined),
         findUniqueOrThrow: vi.fn().mockResolvedValue({ umbralOrganizaciones: UMBRAL }),
@@ -481,7 +483,8 @@ describe("construirODecidirPublicacion", () => {
         .mockResolvedValueOnce([{ evaluacionExpresV2Id: "e1", aceptado: true, retiradoEn: null }])
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([]) // I6-12: evaluaciones_expres_v2 (vacio)
-        .mockResolvedValueOnce([]), // I6-13: respuestas (vacio)
+        .mockResolvedValueOnce([]) // I6-13: respuestas (vacio)
+        .mockResolvedValueOnce([]), // I6-15: pares de mapa (vacio)
       datasetVersion: {
         update: vi.fn().mockResolvedValue(undefined),
         findUniqueOrThrow: vi.fn().mockResolvedValue({ umbralOrganizaciones: UMBRAL }),
@@ -505,7 +508,8 @@ describe("construirODecidirPublicacion", () => {
         .mockResolvedValueOnce([{ evaluacionExpresV2Id: "e1", aceptado: true, retiradoEn: new Date("2026-12-02T00:00:00Z") }])
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([]) // I6-12: evaluaciones_expres_v2 (vacio)
-        .mockResolvedValueOnce([]), // I6-13: respuestas (vacio)
+        .mockResolvedValueOnce([]) // I6-13: respuestas (vacio)
+        .mockResolvedValueOnce([]), // I6-15: pares de mapa (vacio)
       datasetVersion: {
         update: vi.fn().mockResolvedValue(undefined),
         findUniqueOrThrow: vi.fn().mockResolvedValue({ umbralOrganizaciones: UMBRAL }),
@@ -548,7 +552,8 @@ describe("construirODecidirPublicacion", () => {
         .mockResolvedValueOnce([{ evaluacionExpresV2Id: "e1", aceptado: true, retiradoEn: null }])
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([]) // I6-12: evaluaciones_expres_v2 (vacio, via $queryRaw -- nunca via tx.evaluacionExpresV2)
-        .mockResolvedValueOnce([]), // I6-13: respuestas (vacio)
+        .mockResolvedValueOnce([]) // I6-13: respuestas (vacio)
+        .mockResolvedValueOnce([]), // I6-15: pares de mapa (vacio)
       datasetVersion: {
         update: vi.fn().mockResolvedValue(undefined),
         findUniqueOrThrow: vi.fn().mockResolvedValue({ umbralOrganizaciones: UMBRAL }),
@@ -594,7 +599,8 @@ describe("construirODecidirPublicacion", () => {
         .mockResolvedValueOnce([{ evaluacionExpresV2Id: "e1", aceptado: true, retiradoEn: null }]) // consentimiento I6-12
         // I6-13 -- una respuesta "no se" de Q1, misma evaluacion.
         .mockResolvedValueOnce([{ evaluacionExpresV2Id: "e1", noSabe: true, preguntaCodigo: "Q1" }])
-        .mockResolvedValueOnce([{ evaluacionExpresV2Id: "e1", aceptado: true, retiradoEn: null }]), // consentimiento I6-13
+        .mockResolvedValueOnce([{ evaluacionExpresV2Id: "e1", aceptado: true, retiradoEn: null }]) // consentimiento I6-13
+        .mockResolvedValueOnce([]), // I6-15: pares de mapa (vacio)
       datasetVersion: {
         update: vi.fn().mockResolvedValue(undefined),
         findUniqueOrThrow: vi.fn().mockResolvedValue({ umbralOrganizaciones: 1 }),
