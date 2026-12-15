@@ -54,6 +54,22 @@ vi.mock("@/infra/investigacion/almacenamientoExportacion", () => ({
   ClienteAlmacenamientoExportacionR2: class {},
 }));
 
+// RF24 (derechos ARCO / Ley 29733), PR-B -- mismo patron de mock que el
+// resto de este archivo: 4 piezas, cada una en su propio try/catch en la
+// ruta (ver route.ts), probadas con el mismo criterio de aislamiento.
+const despacharSolicitudesDerechosMock = vi.fn().mockResolvedValue({ procesados: 0, enviados: 0, fallidos: 0 });
+const reconciliarSolicitudesDerechosMock = vi.fn().mockResolvedValue({ canceladas: 0 });
+const expirarSolicitudesDerechosMock = vi.fn().mockResolvedValue({ expiradasConToken: 0, expiradasSinToken: 0 });
+const purgarSolicitudesDerechosMock = vi
+  .fn()
+  .mockResolvedValue({ secretosPurgados: 0, filasEliminadas: 0, intentosDescartadosPurgados: 0 });
+vi.mock("@/infra/rf24/despachoSolicitudDerechos", () => ({
+  despacharSolicitudesDerechos: (...args: unknown[]) => despacharSolicitudesDerechosMock(...args),
+  reconciliarSolicitudesDerechosAgotadas: (...args: unknown[]) => reconciliarSolicitudesDerechosMock(...args),
+  expirarSolicitudesDerechosVencidas: (...args: unknown[]) => expirarSolicitudesDerechosMock(...args),
+  purgarSolicitudesDerechosSegunRetencion: (...args: unknown[]) => purgarSolicitudesDerechosMock(...args),
+}));
+
 function construirRequestAutorizada(): Request {
   return new Request("https://plataforma.example.com/api/internal/jobs/run", {
     headers: { authorization: "Bearer secreto-de-prueba" },
@@ -72,6 +88,10 @@ beforeEach(() => {
   expirarExportacionesMock.mockResolvedValue({ procesadas: 6 });
   limpiarExportacionCanceladaMock.mockResolvedValue({ procesadas: 7 });
   reencolarLeaseVencidoMock.mockResolvedValue({ procesadas: 8 });
+  despacharSolicitudesDerechosMock.mockResolvedValue({ procesados: 9, enviados: 9, fallidos: 0 });
+  reconciliarSolicitudesDerechosMock.mockResolvedValue({ canceladas: 1 });
+  expirarSolicitudesDerechosMock.mockResolvedValue({ expiradasConToken: 2, expiradasSinToken: 3 });
+  purgarSolicitudesDerechosMock.mockResolvedValue({ secretosPurgados: 4, filasEliminadas: 5, intentosDescartadosPurgados: 6 });
 });
 
 describe("GET /api/internal/jobs/run", () => {
@@ -102,6 +122,10 @@ describe("GET /api/internal/jobs/run", () => {
         expiracionExportacion: { procesadas: 6 },
         limpiezaExportacionCancelada: { procesadas: 7 },
         reencoladoLeaseVencido: { procesadas: 8 },
+        despachoDerechos: { procesados: 9, enviados: 9, fallidos: 0 },
+        reconciliacionDerechos: { canceladas: 1 },
+        expiracionDerechos: { expiradasConToken: 2, expiradasSinToken: 3 },
+        purgaDerechos: { secretosPurgados: 4, filasEliminadas: 5, intentosDescartadosPurgados: 6 },
       }),
     );
     expect(procesarConstruccionDatasetMock).toHaveBeenCalledWith(BOSS_FALSO);
@@ -189,5 +213,33 @@ describe("GET /api/internal/jobs/run", () => {
     const respuesta = await GET(construirRequestAutorizada());
 
     expect(respuesta.status).toBe(500);
+  });
+
+  it("un fallo aislado en despachoDerechos (RF24) no oculta el resto de las colas, ni al reves", async () => {
+    despacharSolicitudesDerechosMock.mockRejectedValue(new Error("fallo despacho derechos"));
+    const { GET } = await import("../route");
+
+    const respuesta = await GET(construirRequestAutorizada());
+    const cuerpo = await respuesta.json();
+
+    expect(respuesta.status).toBe(200);
+    expect(cuerpo.despachoDerechos).toEqual({ procesados: 0, enviados: 0, fallidos: 0 }); // valor por defecto, nunca el resultado del intento fallido
+    expect(reconciliarSolicitudesDerechosMock).toHaveBeenCalled();
+    expect(expirarSolicitudesDerechosMock).toHaveBeenCalled();
+    expect(purgarSolicitudesDerechosMock).toHaveBeenCalled();
+    expect(cuerpo.reconciliacionDerechos).toEqual({ canceladas: 1 });
+    expect(cuerpo.reencoladoLeaseVencido).toEqual({ procesadas: 8 }); // un fallo de RF24 tampoco oculta las colas de arriba
+  });
+
+  it("un fallo aislado en purgaDerechos (RF24) no oculta el resto", async () => {
+    purgarSolicitudesDerechosMock.mockRejectedValue(new Error("fallo purga derechos"));
+    const { GET } = await import("../route");
+
+    const respuesta = await GET(construirRequestAutorizada());
+    const cuerpo = await respuesta.json();
+
+    expect(respuesta.status).toBe(200);
+    expect(cuerpo.purgaDerechos).toEqual({ secretosPurgados: 0, filasEliminadas: 0, intentosDescartadosPurgados: 0 });
+    expect(cuerpo.despachoDerechos).toEqual({ procesados: 9, enviados: 9, fallidos: 0 });
   });
 });

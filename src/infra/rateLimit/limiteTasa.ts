@@ -43,7 +43,14 @@ export type BucketLimiteTasa =
   | "VERIFICACION_MFA_PLATAFORMA"
   | "CONSULTA_EJECUTAR"
   // Incremento 6 (Investigacion/S13), PR5.
-  | "SUGERENCIA_PREGUNTA";
+  | "SUGERENCIA_PREGUNTA"
+  // RF24 (derechos ARCO / Ley 29733), PR-B -- valores agregados al enum
+  // Postgres BucketLimiteTasa en la migracion
+  // 20261022080000_rf24_enum_bucket_limite_tasa (aislada a proposito, ver
+  // su cabecera); esta union TS local quedo desactualizada frente a ese
+  // enum hasta ahora -- PR-B es el primer codigo de aplicacion que los usa.
+  | "SOLICITUD_DERECHOS"
+  | "CONFIRMAR_DERECHOS";
 
 export interface ResultadoLimiteTasa {
   contador: number;
