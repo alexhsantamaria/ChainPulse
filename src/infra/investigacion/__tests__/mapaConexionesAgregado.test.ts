@@ -10,11 +10,8 @@ import { describe, expect, it } from "vitest";
 
 process.env.INVESTIGACION_ORG_HMAC_SECRET = "secreto-de-pruebas-no-real-0123456789";
 
-import {
-  PREFIJO_TEXTO_VERSION_CONSENTIMIENTO_MAPA,
-  calcularAgregadoMapaConexiones,
-  serializarPrevalenciaMapaConexiones,
-} from "../mapaConexionesAgregado";
+import { calcularAgregadoMapaConexiones, serializarPrevalenciaMapaConexiones } from "../mapaConexionesAgregado";
+import { PREFIJO_TEXTO_VERSION_CONSENTIMIENTO_CUENTA_COMPLETA } from "../consentimientoCuentaCompleta";
 import { calcularOrgAnonimaIdCuentaCompleta } from "../orgAnonimaId";
 
 const UMBRAL = 1; // bajo a proposito -- el umbral real (20) ya esta cubierto por mapaConexiones.test.ts
@@ -23,7 +20,7 @@ describe("calcularAgregadoMapaConexiones", () => {
   it("llama a la funcion SQL SECURITY DEFINER exactamente una vez, con el prefijo de textoVersion reservado", async () => {
     const queryRaw = async (strings: TemplateStringsArray, ...valores: unknown[]) => {
       expect(strings.join("?")).toContain("obtener_pares_mapa_para_investigacion");
-      expect(valores).toEqual([PREFIJO_TEXTO_VERSION_CONSENTIMIENTO_MAPA]);
+      expect(valores).toEqual([PREFIJO_TEXTO_VERSION_CONSENTIMIENTO_CUENTA_COMPLETA]);
       return [];
     };
     const tx = { $queryRaw: queryRaw as unknown as (s: TemplateStringsArray, ...v: unknown[]) => Promise<unknown[]> };

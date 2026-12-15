@@ -57,6 +57,11 @@ import {
   serializarPrevalenciaMapaConexiones,
   type ResultadoPrevalenciaMapaConexionesSerializable,
 } from "./mapaConexionesAgregado";
+import {
+  calcularAgregadoKpisInvestigacion,
+  serializarAgregadoKpis,
+  type ResultadoKpisAgregadosSerializable,
+} from "./kpisAgregadosInvestigacion";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mismo criterio que TxCobertura en src/infra/kpis/cobertura/importar.ts: engineType="client" (ADR-0003) tipa PrismaClient/Tx como any en este entorno.
 export type TxInvestigacion = any;
@@ -124,6 +129,12 @@ export interface ManifiestoConstruccion {
   // exista el consentimiento amplio de investigacion agregada -- "fallar
   // cerrado", no un bug (ver cabecera de mapaConexionesAgregado.ts).
   readonly mapaConexiones?: ResultadoPrevalenciaMapaConexionesSerializable;
+  // I6-16 (§14.2) -- mismo criterio que mapaConexiones de arriba: agregado
+  // independiente, calculado siempre, ya serializado -- ver
+  // kpisAgregadosInvestigacion.ts. Devuelve siempre Maps vacios mientras
+  // no exista el consentimiento compartido de cuenta completa (ver
+  // consentimientoCuentaCompleta.ts) -- "fallar cerrado", no un bug.
+  readonly kpisAgregados?: ResultadoKpisAgregadosSerializable;
 }
 
 const METRICA_VACIA: MetricaConstruccion = {
@@ -159,6 +170,7 @@ export function parsearManifiesto(valor: unknown): ManifiestoConstruccion {
     tiemposAbandono: objeto.tiemposAbandono as ResultadoTiemposAbandono | undefined,
     tasaNoSe: objeto.tasaNoSe as ResultadoTasaNoSeSerializable | undefined,
     mapaConexiones: objeto.mapaConexiones as ResultadoPrevalenciaMapaConexionesSerializable | undefined,
+    kpisAgregados: objeto.kpisAgregados as ResultadoKpisAgregadosSerializable | undefined,
   };
 }
 
@@ -624,6 +636,7 @@ export async function evaluarCeldasYDecidirPublicacion(
   const tiemposAbandono = await calcularAgregadoTiemposYAbandono(tx, ahora, umbral);
   const tasaNoSe = serializarTasaNoSe(await calcularAgregadoTasaNoSe(tx, umbral));
   const mapaConexiones = serializarPrevalenciaMapaConexiones(await calcularAgregadoMapaConexiones(tx, umbral));
+  const kpisAgregados = serializarAgregadoKpis(await calcularAgregadoKpisInvestigacion(tx, umbral));
 
   const manifiestoBase: ManifiestoConstruccion = {
     ...manifiestoActual,
@@ -633,6 +646,7 @@ export async function evaluarCeldasYDecidirPublicacion(
     tiemposAbandono,
     tasaNoSe,
     mapaConexiones,
+    kpisAgregados,
   };
 
   if (resultado.publicado) {
