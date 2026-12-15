@@ -26,6 +26,14 @@
 // de hallazgos_expres, es consentimientos_expres (para filtrar por
 // consentimiento vigente), que en si misma no contiene PII (ver el
 // comentario de ConsentimientoExpres en prisma/schema.prisma).
+//
+// Extension I6-12/I6-13 (2026-12-15, decision explicita de Alex): la
+// evaluacion final SI incorpora dos agregados (tiempos/abandono, tasa de
+// "no se") que necesitan leer evaluaciones_expres_v2/respuestas
+// directamente -- esa lectura vive en agregadosOperativos.ts (OTRO
+// archivo, con su propio SELECT explicito acotado a columnas no
+// identificables, documentado en su propia cabecera), nunca aqui. La
+// promesa de arriba sigue siendo literalmente cierta sobre ESTE archivo.
 import { Prisma } from "@prisma/client";
 import {
   ANONIMIZACION_RULE_VERSION,
@@ -37,6 +45,13 @@ import {
   type UnidadAnonimizable,
 } from "../../domain/investigacion/anonimizacion";
 import { calcularOrgAnonimaIdEvaluacionAnonima } from "./orgAnonimaId";
+import {
+  calcularAgregadoTiemposYAbandono,
+  calcularAgregadoTasaNoSe,
+  serializarTasaNoSe,
+  type ResultadoTasaNoSeSerializable,
+} from "./agregadosOperativos";
+import type { ResultadoTiemposAbandono } from "../../domain/investigacion/tiemposAbandono";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mismo criterio que TxCobertura en src/infra/kpis/cobertura/importar.ts: engineType="client" (ADR-0003) tipa PrismaClient/Tx como any en este entorno.
 export type TxInvestigacion = any;
@@ -91,6 +106,12 @@ export interface ManifiestoConstruccion {
   // 6.5) que el investigador puede auditar. Se fija al crear la version y
   // se reafirma en cada evaluacion final.
   readonly ruleVersionAnonimizacion: string;
+  // I6-12/I6-13 (§14.2) -- agregados operativos, calculados UNA VEZ en
+  // evaluarCeldasYDecidirPublicacion (no son contribuciones por
+  // hallazgo). tasaNoSe ya viene serializado (Map -> Record) porque esta
+  // columna es JSONB -- ver agregadosOperativos.ts.
+  readonly tiemposAbandono?: ResultadoTiemposAbandono;
+  readonly tasaNoSe?: ResultadoTasaNoSeSerializable;
 }
 
 const METRICA_VACIA: MetricaConstruccion = {
@@ -123,6 +144,8 @@ export function parsearManifiesto(valor: unknown): ManifiestoConstruccion {
       typeof objeto.ruleVersionAnonimizacion === "string"
         ? objeto.ruleVersionAnonimizacion
         : ANONIMIZACION_RULE_VERSION,
+    tiemposAbandono: objeto.tiemposAbandono as ResultadoTiemposAbandono | undefined,
+    tasaNoSe: objeto.tasaNoSe as ResultadoTasaNoSeSerializable | undefined,
   };
 }
 
@@ -578,11 +601,23 @@ export async function evaluarCeldasYDecidirPublicacion(
   const contribuciones = await obtenerContribucionesVersion(tx, datasetVersionId);
   const resultado = evaluarCeldas(contribuciones, umbral, ahora);
 
+  // I6-12/I6-13 -- agregados independientes de las contribuciones de
+  // arriba (no pasan por el umbral por-dimension de evaluarCeldas: cada
+  // uno aplica su PROPIO umbral de k-anonimato internamente, ver
+  // tiemposAbandono.ts/tasaNoSe.ts). Se calculan siempre, incluso si la
+  // version termina NO publicada -- igual que `evaluacion` arriba, quedan
+  // en el manifiesto de la version BORRADOR para que una corrida futura
+  // (o el propio Investigador revisando por que no se publico) los vea.
+  const tiemposAbandono = await calcularAgregadoTiemposYAbandono(tx, ahora, umbral);
+  const tasaNoSe = serializarTasaNoSe(await calcularAgregadoTasaNoSe(tx, umbral));
+
   const manifiestoBase: ManifiestoConstruccion = {
     ...manifiestoActual,
     claim: undefined, // se libera el reclamo: esta corrida ya termino (publique o no)
     evaluacion: resultado.evaluacion,
     ruleVersionAnonimizacion: ANONIMIZACION_RULE_VERSION,
+    tiemposAbandono,
+    tasaNoSe,
   };
 
   if (resultado.publicado) {
