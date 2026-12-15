@@ -377,6 +377,7 @@ describe("construirODecidirPublicacion", () => {
         .mockResolvedValueOnce([]) // I6-13: respuestas (vacio)
         .mockResolvedValueOnce([]) // I6-15: pares de mapa (vacio)
         .mockResolvedValueOnce([]) // I6-16: observaciones de KPI (vacio)
+        .mockResolvedValueOnce([]) // I6-18: acciones elegidas (vacio)
         ,
       datasetVersion: {
         update: vi.fn().mockResolvedValue(undefined),
@@ -418,7 +419,8 @@ describe("construirODecidirPublicacion", () => {
         .mockResolvedValueOnce([]) // I6-12: evaluaciones_expres_v2 (vacio)
         .mockResolvedValueOnce([]) // I6-13: respuestas (vacio)
         .mockResolvedValueOnce([]) // I6-15: pares de mapa (vacio)
-        .mockResolvedValueOnce([]), // I6-16: observaciones de KPI (vacio)
+        .mockResolvedValueOnce([]) // I6-16: observaciones de KPI (vacio)
+        .mockResolvedValueOnce([]), // I6-18: acciones elegidas (vacio)
       datasetVersion: {
         update: vi.fn().mockResolvedValue(undefined),
         findUniqueOrThrow: vi.fn().mockResolvedValue({ umbralOrganizaciones: UMBRAL }),
@@ -487,7 +489,8 @@ describe("construirODecidirPublicacion", () => {
         .mockResolvedValueOnce([]) // I6-12: evaluaciones_expres_v2 (vacio)
         .mockResolvedValueOnce([]) // I6-13: respuestas (vacio)
         .mockResolvedValueOnce([]) // I6-15: pares de mapa (vacio)
-        .mockResolvedValueOnce([]), // I6-16: observaciones de KPI (vacio)
+        .mockResolvedValueOnce([]) // I6-16: observaciones de KPI (vacio)
+        .mockResolvedValueOnce([]), // I6-18: acciones elegidas (vacio)
       datasetVersion: {
         update: vi.fn().mockResolvedValue(undefined),
         findUniqueOrThrow: vi.fn().mockResolvedValue({ umbralOrganizaciones: UMBRAL }),
@@ -513,7 +516,8 @@ describe("construirODecidirPublicacion", () => {
         .mockResolvedValueOnce([]) // I6-12: evaluaciones_expres_v2 (vacio)
         .mockResolvedValueOnce([]) // I6-13: respuestas (vacio)
         .mockResolvedValueOnce([]) // I6-15: pares de mapa (vacio)
-        .mockResolvedValueOnce([]), // I6-16: observaciones de KPI (vacio)
+        .mockResolvedValueOnce([]) // I6-16: observaciones de KPI (vacio)
+        .mockResolvedValueOnce([]), // I6-18: acciones elegidas (vacio)
       datasetVersion: {
         update: vi.fn().mockResolvedValue(undefined),
         findUniqueOrThrow: vi.fn().mockResolvedValue({ umbralOrganizaciones: UMBRAL }),
@@ -558,7 +562,8 @@ describe("construirODecidirPublicacion", () => {
         .mockResolvedValueOnce([]) // I6-12: evaluaciones_expres_v2 (vacio, via $queryRaw -- nunca via tx.evaluacionExpresV2)
         .mockResolvedValueOnce([]) // I6-13: respuestas (vacio)
         .mockResolvedValueOnce([]) // I6-15: pares de mapa (vacio)
-        .mockResolvedValueOnce([]), // I6-16: observaciones de KPI (vacio)
+        .mockResolvedValueOnce([]) // I6-16: observaciones de KPI (vacio)
+        .mockResolvedValueOnce([]), // I6-18: acciones elegidas (vacio)
       datasetVersion: {
         update: vi.fn().mockResolvedValue(undefined),
         findUniqueOrThrow: vi.fn().mockResolvedValue({ umbralOrganizaciones: UMBRAL }),
@@ -606,7 +611,8 @@ describe("construirODecidirPublicacion", () => {
         .mockResolvedValueOnce([{ evaluacionExpresV2Id: "e1", noSabe: true, preguntaCodigo: "Q1" }])
         .mockResolvedValueOnce([{ evaluacionExpresV2Id: "e1", aceptado: true, retiradoEn: null }]) // consentimiento I6-13
         .mockResolvedValueOnce([]) // I6-15: pares de mapa (vacio)
-        .mockResolvedValueOnce([]), // I6-16: observaciones de KPI (vacio)
+        .mockResolvedValueOnce([]) // I6-16: observaciones de KPI (vacio)
+        .mockResolvedValueOnce([]), // I6-18: acciones elegidas (vacio)
       datasetVersion: {
         update: vi.fn().mockResolvedValue(undefined),
         findUniqueOrThrow: vi.fn().mockResolvedValue({ umbralOrganizaciones: 1 }),
