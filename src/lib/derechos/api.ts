@@ -60,3 +60,41 @@ export function confirmarDerechos(token: string): Promise<ResultadoDerechos> {
     body: JSON.stringify({ token }),
   });
 }
+
+// -- Canal SOLICITUD_SOPORTE (PR-D, UI admin) --------------------------
+//
+// A diferencia de solicitarDerechos()/confirmarDerechos() de arriba,
+// esta funcion SI expone el resultado real ("procesada": true/false) --
+// no aplica la regla anti-enumeracion de la Seccion 15 porque es un
+// canal autenticado e interno (solo ADMINISTRADOR con MFA, via
+// requireAdminConMfa() en la ruta), no el embudo publico anonimo. Ver
+// src/app/api/admin/derechos/procesar-manual/route.ts.
+export type ResultadoResolverSolicitud =
+  | { ok: true; procesada: boolean }
+  | { ok: false; error: string; status: number };
+
+export async function resolverSolicitudSoporte(solicitudId: string): Promise<ResultadoResolverSolicitud> {
+  let respuesta: Response;
+  try {
+    respuesta = await fetch("/api/admin/derechos/procesar-manual", {
+      method: "POST",
+      headers: encabezadosJson,
+      body: JSON.stringify({ solicitudId }),
+    });
+  } catch {
+    return { ok: false, error: "SIN_CONEXION", status: 0 };
+  }
+  const cuerpo: unknown = await respuesta.json().catch(() => null);
+  if (!respuesta.ok) {
+    const error =
+      cuerpo && typeof cuerpo === "object" && typeof (cuerpo as { error?: unknown }).error === "string"
+        ? (cuerpo as { error: string }).error
+        : "ERROR_INTERNO";
+    return { ok: false, error, status: respuesta.status };
+  }
+  const procesada =
+    cuerpo && typeof cuerpo === "object" && typeof (cuerpo as { procesada?: unknown }).procesada === "boolean"
+      ? (cuerpo as { procesada: boolean }).procesada
+      : false;
+  return { ok: true, procesada };
+}
