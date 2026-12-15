@@ -25,12 +25,189 @@ import { z } from "zod";
 export const FORMATOS_EXPORTACION_SOPORTADOS = ["CSV", "JSON"] as const;
 export type FormatoExportacion = (typeof FORMATOS_EXPORTACION_SOPORTADOS)[number];
 
+// I6-21 (auditoria 2026-12-15, fila P de la matriz v12): filtros REALES
+// de la solicitud de exportacion -- hasta aqui, las 6 dimensiones de
+// DatasetContribution (schema.prisma) solo se usaban para la cascada de
+// generalizacion k-anonima (exportacionDataset.ts, PR7: sector es el
+// UNICO campo que se generaliza/suprime), nunca para restringir QUE
+// filas crudas entran a esa agregacion. Este bloque agrega esa capa de
+// restriccion -- los filtros narrowean la POBLACION de entrada antes de
+// construirCeldasExportables(); nunca tocan como se decide
+// generalizar/suprimir una celda (eso sigue siendo exclusivo de
+// exportacionDataset.ts, sin cambios).
+//
+// CORRECCION A LA AUDITORIA DE HOY (2026-12-15): el texto original de
+// I6-21 nombra 6 dimensiones ("pais/sector/tamano/rol/tecnologia/
+// periodo") y afirma "sin migracion nueva". Verificado contra el schema
+// real antes de escribir este archivo: "tecnologia" no existe en
+// DatasetContribution ni en ningun otro lado del codigo -- no hay ningun
+// campo que capture eso hoy, asi que NO se implementa (no se inventa un
+// campo nuevo sin autorizacion de schema explicita para esto). Las 5
+// dimensiones reales SI existen (pais NOT NULL; sector/subsector/
+// rangoTamano/rolParticipante nullable) mas un rango de periodo sobre
+// DatasetContribution.createdAt (si existe, aunque la auditoria no lo
+// nombraba como columna). Y "sin migracion nueva" tampoco es correcto:
+// el job que arma el archivo corre ASINCRONO (pg-boss, potencialmente
+// mucho despues del POST original, ver generacionExportacion.ts) -- los
+// filtros tienen que persistir en alguna columna para que ese job, horas
+// despues, sepa que filtrar. Decision explicita de Alex (2026-12-15):
+// agregar una columna nueva (SolicitudExportacionInvestigador.filtros,
+// Json? nullable, aditiva) en vez de reutilizar
+// BitacoraAccesoInvestigador.filtrosUsados (que es auditoria append-only,
+// no almacenamiento operativo) -- ver la migracion de PR-I6-21.
+//
+// Periodo = rango de dias CALENDARIO en UTC sobre
+// DatasetContribution.createdAt ("desde" 00:00:00.000Z inclusive,
+// "hasta" 23:59:59.999Z inclusive). Deliberadamente NO se reutiliza el
+// patron de zona horaria configurable de src/domain/zonaHoraria.ts (ese
+// resuelve el dia calendario LOCAL de una cadena/empresa tenant para
+// KPIs operativos) -- Investigacion es explicitamente no-tenant y esta
+// columna es "cuando se genero la contribucion anonima", no un evento de
+// negocio de una empresa con zona horaria propia. UTC fijo, sin
+// ambiguedad, documentado aqui para que una futura sesion no intente
+// "arreglarlo" copiando ese otro patron sin necesidad.
+export const DIMENSIONES_FILTRO_EXPORTACION = ["pais", "sector", "subsector", "rangoTamano", "rolParticipante"] as const;
+export type DimensionFiltroExportacion = (typeof DIMENSIONES_FILTRO_EXPORTACION)[number];
+
+const FILTRO_MAX_VALORES_POR_DIMENSION = 10;
+const FILTRO_LONGITUD_MAX_VALOR = 120;
+
+const FECHA_CALENDARIO_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+/** YYYY-MM-DD real (rechaza "2026-02-30": Date la "normaliza" a marzo,
+ * asi que el round-trip a ISO deja de coincidir con el valor recibido --
+ * mismo tipo de chequeo de forma+canonicalizacion que
+ * esZonaHorariaIanaValida() en zonaHoraria.ts, aplicado aqui a fechas en
+ * vez de zonas). */
+function esFechaCalendarioValida(valor: string): boolean {
+  if (!FECHA_CALENDARIO_REGEX.test(valor)) return false;
+  const fecha = new Date(`${valor}T00:00:00.000Z`);
+  if (Number.isNaN(fecha.getTime())) return false;
+  return fecha.toISOString().slice(0, 10) === valor;
+}
+
+const fechaCalendarioSchema = z.string().trim().refine(esFechaCalendarioValida, {
+  message: "Fecha calendario invalida (se espera YYYY-MM-DD)",
+});
+
+function listaFiltroSchema() {
+  return z.array(z.string().trim().min(1).max(FILTRO_LONGITUD_MAX_VALOR)).min(1).max(FILTRO_MAX_VALORES_POR_DIMENSION);
+}
+
+// .strict(): un nombre de dimension no reconocido (p.ej. "tecnologia",
+// la 6a dimension que la auditoria nombra pero que no existe en el
+// schema -- ver el comentario de cabecera de este bloque) debe rechazarse
+// EXPLICITAMENTE con 400, nunca ignorarse en silencio como si el
+// investigador hubiera filtrado por algo que en realidad nunca se aplico.
+const filtrosExportacionObjetoSchema = z
+  .object({
+    pais: listaFiltroSchema().optional(),
+    sector: listaFiltroSchema().optional(),
+    subsector: listaFiltroSchema().optional(),
+    rangoTamano: listaFiltroSchema().optional(),
+    rolParticipante: listaFiltroSchema().optional(),
+    desde: fechaCalendarioSchema.optional(),
+    hasta: fechaCalendarioSchema.optional(),
+  })
+  .strict()
+  .refine((f) => !f.desde || !f.hasta || f.desde <= f.hasta, {
+    message: "desde no puede ser posterior a hasta",
+    path: ["desde"],
+  });
+
+export const filtrosExportacionSchema = filtrosExportacionObjetoSchema.optional();
+
+export type FiltrosExportacionInvestigador = z.infer<typeof filtrosExportacionObjetoSchema>;
+
 export const solicitudExportacionSchema = z.object({
   formato: z.enum(FORMATOS_EXPORTACION_SOPORTADOS),
   // Declaracion breve del investigador sobre el uso previsto -- no es un
   // campo de auditoria tecnica (eso ya lo cubre BitacoraAccesoInvestigador,
   // PR4), es parte del contrato de la solicitud en si.
   proposito: z.string().trim().min(1).max(500),
+  // I6-21 -- opcional; ausente o {} equivalen a "sin filtro" (ver
+  // normalizarFiltros()).
+  filtros: filtrosExportacionSchema,
 });
 
 export type SolicitudExportacionInput = z.infer<typeof solicitudExportacionSchema>;
+
+/** Forma canonica de un FiltrosExportacionInvestigador -- arrays
+ * deduplicados y ordenados, SOLO las claves con contenido real (un
+ * {} de entrada, o un objeto con arrays vacios, normaliza a
+ * `undefined`). Punto UNICO de canonicalizacion: se usa tanto para
+ * decidir "es la misma solicitud" (idempotencia, ver
+ * infra/solicitudExportacion.ts) como para construir el WHERE del job
+ * (ver construirWhereFiltrosExportacion) -- nunca se compara ni se
+ * filtra con la forma cruda sin normalizar. */
+export function normalizarFiltros(
+  filtros: FiltrosExportacionInvestigador | null | undefined,
+): FiltrosExportacionInvestigador | undefined {
+  if (!filtros || typeof filtros !== "object") return undefined;
+  const normalizado: Record<string, unknown> = {};
+  for (const dimension of DIMENSIONES_FILTRO_EXPORTACION) {
+    const valores = filtros[dimension];
+    // Array.isArray() -- defensivo contra una columna JSONB corrupta o
+    // una forma inesperada (p.ej. filtros.pais="Peru" en vez de
+    // ["Peru"]): un valor que no es un array real nunca se trata como
+    // lista de strings (.length/spread de un string tratarian sus
+    // CARACTERES como valores de filtro, silenciosamente mal).
+    if (Array.isArray(valores) && valores.length > 0) {
+      const limpios = valores.filter((v): v is string => typeof v === "string" && v.length > 0);
+      if (limpios.length > 0) normalizado[dimension] = [...new Set(limpios)].sort();
+    }
+  }
+  if (typeof filtros.desde === "string" && filtros.desde) normalizado.desde = filtros.desde;
+  if (typeof filtros.hasta === "string" && filtros.hasta) normalizado.hasta = filtros.hasta;
+  return Object.keys(normalizado).length > 0 ? (normalizado as FiltrosExportacionInvestigador) : undefined;
+}
+
+/** Comparacion determinista para idempotencia (mismoContenido() en
+ * infra/solicitudExportacion.ts): dos filtros "son el mismo" si
+ * normalizan igual, nunca si son referencia-iguales ni si el JSON crudo
+ * coincide byte a byte (el orden de un array de entrada nunca deberia
+ * importar). */
+export function filtrosIguales(
+  a: FiltrosExportacionInvestigador | null | undefined,
+  b: FiltrosExportacionInvestigador | null | undefined,
+): boolean {
+  return JSON.stringify(normalizarFiltros(a) ?? null) === JSON.stringify(normalizarFiltros(b) ?? null);
+}
+
+/** Construye el `where` PARCIAL (sin datasetVersionId -- eso lo agrega el
+ * caller) que generacionExportacion.ts aplica sobre
+ * tx.datasetContribution.findMany() ANTES de construirCeldasExportables().
+ * Puro -- nunca importa Prisma; el objeto resultante es generico
+ * (`in`/`gte`/`lte`) y el caller lo pasa tal cual como `where`.
+ *
+ * Deliberadamente NO es una frontera de seguridad: un investigador ya
+ * esta autorizado para TODO el DatasetVersion (autorizarAccesoDataset
+ * Investigador siguio corriendo igual, sin cambios); esto solo acota QUE
+ * parte de lo que ya puede ver entra a esta exportacion puntual. La
+ * frontera real de anti-reidentificacion (k-anonimato) sigue siendo
+ * exclusiva de exportacionDataset.ts y nunca se toca aqui -- si un filtro
+ * deja una poblacion demasiado chica, construirCeldasExportables() falla
+ * cerrado exactamente igual que hoy sin filtros. */
+export function construirWhereFiltrosExportacion(
+  filtros: FiltrosExportacionInvestigador | null | undefined,
+): Record<string, unknown> {
+  const normalizado = normalizarFiltros(filtros);
+  if (!normalizado) return {};
+
+  const where: Record<string, unknown> = {};
+  for (const dimension of DIMENSIONES_FILTRO_EXPORTACION) {
+    const valores = normalizado[dimension];
+    if (valores && valores.length > 0) {
+      where[dimension] = { in: [...valores] };
+    }
+  }
+
+  if (normalizado.desde || normalizado.hasta) {
+    const createdAt: Record<string, Date> = {};
+    if (normalizado.desde) createdAt.gte = new Date(`${normalizado.desde}T00:00:00.000Z`);
+    if (normalizado.hasta) createdAt.lte = new Date(`${normalizado.hasta}T23:59:59.999Z`);
+    where.createdAt = createdAt;
+  }
+
+  return where;
+}

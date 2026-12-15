@@ -39,6 +39,9 @@ interface SolicitudFalsa {
   errorSanitizado: string | null;
   canceladoEn: Date | null;
   motivoCancelacion: string | null;
+  // I6-21 -- opcional; ausente en la mayoria de las pruebas (comportamiento
+  // identico al de antes de este campo).
+  filtros?: unknown;
 }
 
 interface DatasetVersionFalso {
@@ -97,7 +100,11 @@ function crearTxFalso(opciones: {
   datasetVersion: DatasetVersionFalso | null;
   contribuciones: ContribucionFalsa[];
 }) {
-  const estado = { solicitud: opciones.solicitud ? { ...opciones.solicitud } : null, datasetVersion: opciones.datasetVersion };
+  const estado: {
+    solicitud: SolicitudFalsa | null;
+    datasetVersion: DatasetVersionFalso | null;
+    ultimoWhereDatasetContribution?: Record<string, unknown>;
+  } = { solicitud: opciones.solicitud ? { ...opciones.solicitud } : null, datasetVersion: opciones.datasetVersion };
 
   const tx = {
     solicitudExportacionInvestigador: {
@@ -119,7 +126,15 @@ function crearTxFalso(opciones: {
       },
     },
     datasetContribution: {
-      findMany: async () => opciones.contribuciones,
+      // I6-21 -- registra el `where` recibido (estado.ultimoWhereDataset
+      // Contribution) para que las pruebas de wiring de filtros puedan
+      // inspeccionarlo; sigue devolviendo opciones.contribuciones tal
+      // cual (el filtrado REAL ya se prueba a nivel de dominio en
+      // construirWhereFiltrosExportacion(), ver solicitudExportacion.test.ts).
+      findMany: async ({ where }: { where: Record<string, unknown> }) => {
+        estado.ultimoWhereDatasetContribution = where;
+        return opciones.contribuciones;
+      },
     },
   };
 
@@ -139,6 +154,7 @@ function solicitudBase(overrides?: Partial<SolicitudFalsa>): SolicitudFalsa {
     errorSanitizado: null,
     canceladoEn: null,
     motivoCancelacion: null,
+    filtros: undefined,
     ...overrides,
   };
 }
@@ -872,5 +888,69 @@ describe("CORRECCION 3 (tercera ronda de revision de Alex, 2026-12-06) -- el mar
     ).rejects.toThrow("fallo transitorio final de B");
     expect(estado.solicitud?.estado).toBe("FALLIDA");
     expect(estado.solicitud?.errorSanitizado).toContain("fallo transitorio final de B");
+  });
+});
+
+// I6-21 -- los filtros persistidos en la solicitud se traducen al WHERE
+// real de datasetContribution.findMany().
+describe("I6-21 -- filtros reales en la generacion de la exportacion", () => {
+  it("sin filtros en la solicitud, el WHERE es solo { datasetVersionId } (comportamiento identico al de antes de I6-21)", async () => {
+    const { tx, estado } = crearTxFalso({
+      solicitud: solicitudBase(),
+      datasetVersion: datasetVersionBase(),
+      contribuciones: contribucionesPublicables(),
+    });
+    const almacenamiento = new ClienteAlmacenamientoExportacionMemoria();
+
+    await generarExportacionSolicitud(tx, almacenamiento, "solicitud1", { ahora: () => ahoraFija });
+
+    expect(estado.ultimoWhereDatasetContribution).toEqual({ datasetVersionId: "dataset1" });
+  });
+
+  it("con filtros persistidos, el WHERE combina datasetVersionId + los filtros normalizados", async () => {
+    const { tx, estado } = crearTxFalso({
+      solicitud: solicitudBase({ filtros: { pais: ["Peru", "Colombia"], sector: ["Manufactura"] } }),
+      datasetVersion: datasetVersionBase(),
+      contribuciones: contribucionesPublicables(),
+    });
+    const almacenamiento = new ClienteAlmacenamientoExportacionMemoria();
+
+    await generarExportacionSolicitud(tx, almacenamiento, "solicitud1", { ahora: () => ahoraFija });
+
+    expect(estado.ultimoWhereDatasetContribution).toEqual({
+      datasetVersionId: "dataset1",
+      pais: { in: ["Colombia", "Peru"] },
+      sector: { in: ["Manufactura"] },
+    });
+  });
+
+  it("con periodo (desde/hasta) persistido, el WHERE agrega createdAt.gte/lte en limites de dia calendario UTC", async () => {
+    const { tx, estado } = crearTxFalso({
+      solicitud: solicitudBase({ filtros: { desde: "2026-01-01", hasta: "2026-01-31" } }),
+      datasetVersion: datasetVersionBase(),
+      contribuciones: contribucionesPublicables(),
+    });
+    const almacenamiento = new ClienteAlmacenamientoExportacionMemoria();
+
+    await generarExportacionSolicitud(tx, almacenamiento, "solicitud1", { ahora: () => ahoraFija });
+
+    expect(estado.ultimoWhereDatasetContribution).toEqual({
+      datasetVersionId: "dataset1",
+      createdAt: { gte: new Date("2026-01-01T00:00:00.000Z"), lte: new Date("2026-01-31T23:59:59.999Z") },
+    });
+  });
+
+  it("un valor corrupto en la columna filtros (forma inesperada) degrada a 'sin filtro' en vez de romper el job (los filtros no son una frontera de seguridad)", async () => {
+    const { tx, estado } = crearTxFalso({
+      solicitud: solicitudBase({ filtros: "esto-no-deberia-estar-aqui" }),
+      datasetVersion: datasetVersionBase(),
+      contribuciones: contribucionesPublicables(),
+    });
+    const almacenamiento = new ClienteAlmacenamientoExportacionMemoria();
+
+    const resultado = await generarExportacionSolicitud(tx, almacenamiento, "solicitud1", { ahora: () => ahoraFija });
+
+    expect(resultado).toEqual({ ok: true, accion: "COMPLETADA" });
+    expect(estado.ultimoWhereDatasetContribution).toEqual({ datasetVersionId: "dataset1" });
   });
 });
