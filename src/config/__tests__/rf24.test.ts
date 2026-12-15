@@ -14,6 +14,7 @@ const VARIABLES = [
   "RF24_LIMITE_SOLICITUD_ORIGEN_POR_HORA",
   "RF24_LIMITE_CONFIRMAR_ORIGEN_POR_HORA",
   "RF24_TOKEN_KEY_VERSION_ACTIVA",
+  "RF24_CANAL_SOPORTE_HABILITADO",
 ] as const;
 
 let respaldo: Record<string, string | undefined> = {};
@@ -69,5 +70,26 @@ describe("config/rf24", () => {
 
     process.env.RF24_TOKEN_KEY_VERSION_ACTIVA = "-1";
     expect(() => obtenerVersionClaveActivaRf24()).toThrow(/entero positivo/);
+  });
+});
+
+describe("config/rf24 -- canalSoporteHabilitado (PR-D, gate del canal SOLICITUD_SOPORTE, Seccion 14)", () => {
+  it("deshabilitado por defecto (fail-closed) sin variable de entorno", async () => {
+    const { canalSoporteHabilitado } = await import("../rf24");
+    expect(canalSoporteHabilitado()).toBe(false);
+  });
+
+  it("deshabilitado ante cualquier valor que no sea exactamente la cadena 'true' (nunca truthy laxo)", async () => {
+    const { canalSoporteHabilitado } = await import("../rf24");
+    for (const valor of ["1", "yes", "TRUE", "True", ""]) {
+      process.env.RF24_CANAL_SOPORTE_HABILITADO = valor;
+      expect(canalSoporteHabilitado()).toBe(false);
+    }
+  });
+
+  it("habilitado unicamente con RF24_CANAL_SOPORTE_HABILITADO=\"true\" exacto", async () => {
+    process.env.RF24_CANAL_SOPORTE_HABILITADO = "true";
+    const { canalSoporteHabilitado } = await import("../rf24");
+    expect(canalSoporteHabilitado()).toBe(true);
   });
 });
