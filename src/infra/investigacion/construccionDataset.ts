@@ -52,6 +52,11 @@ import {
   type ResultadoTasaNoSeSerializable,
 } from "./agregadosOperativos";
 import type { ResultadoTiemposAbandono } from "../../domain/investigacion/tiemposAbandono";
+import {
+  calcularAgregadoMapaConexiones,
+  serializarPrevalenciaMapaConexiones,
+  type ResultadoPrevalenciaMapaConexionesSerializable,
+} from "./mapaConexionesAgregado";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mismo criterio que TxCobertura en src/infra/kpis/cobertura/importar.ts: engineType="client" (ADR-0003) tipa PrismaClient/Tx como any en este entorno.
 export type TxInvestigacion = any;
@@ -112,6 +117,13 @@ export interface ManifiestoConstruccion {
   // columna es JSONB -- ver agregadosOperativos.ts.
   readonly tiemposAbandono?: ResultadoTiemposAbandono;
   readonly tasaNoSe?: ResultadoTasaNoSeSerializable;
+  // I6-15 (§14.2) -- mismo criterio que tiemposAbandono/tasaNoSe de arriba:
+  // agregado independiente, calculado siempre, ya serializado (Map ->
+  // Record) porque esta columna es JSONB -- ver mapaConexionesAgregado.ts.
+  // Devuelve siempre un Map vacio (prevalenciaPorPar: {}) mientras no
+  // exista el consentimiento amplio de investigacion agregada -- "fallar
+  // cerrado", no un bug (ver cabecera de mapaConexionesAgregado.ts).
+  readonly mapaConexiones?: ResultadoPrevalenciaMapaConexionesSerializable;
 }
 
 const METRICA_VACIA: MetricaConstruccion = {
@@ -146,6 +158,7 @@ export function parsearManifiesto(valor: unknown): ManifiestoConstruccion {
         : ANONIMIZACION_RULE_VERSION,
     tiemposAbandono: objeto.tiemposAbandono as ResultadoTiemposAbandono | undefined,
     tasaNoSe: objeto.tasaNoSe as ResultadoTasaNoSeSerializable | undefined,
+    mapaConexiones: objeto.mapaConexiones as ResultadoPrevalenciaMapaConexionesSerializable | undefined,
   };
 }
 
@@ -610,6 +623,7 @@ export async function evaluarCeldasYDecidirPublicacion(
   // (o el propio Investigador revisando por que no se publico) los vea.
   const tiemposAbandono = await calcularAgregadoTiemposYAbandono(tx, ahora, umbral);
   const tasaNoSe = serializarTasaNoSe(await calcularAgregadoTasaNoSe(tx, umbral));
+  const mapaConexiones = serializarPrevalenciaMapaConexiones(await calcularAgregadoMapaConexiones(tx, umbral));
 
   const manifiestoBase: ManifiestoConstruccion = {
     ...manifiestoActual,
@@ -618,6 +632,7 @@ export async function evaluarCeldasYDecidirPublicacion(
     ruleVersionAnonimizacion: ANONIMIZACION_RULE_VERSION,
     tiemposAbandono,
     tasaNoSe,
+    mapaConexiones,
   };
 
   if (resultado.publicado) {

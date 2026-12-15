@@ -53,12 +53,14 @@ export function calcularOrgAnonimaIdEvaluacionAnonima(evaluacionExpresV2Id: stri
 }
 
 /**
- * orgAnonimaId para origen=CUENTA_COMPLETA -- SIN implementacion de
- * lectura todavia en este PR (ver construccionDataset.ts: solo
- * EVALUACION_ANONIMA tiene hoy una fuente de datos real y autorizada).
- * Se deja esta funcion lista (misma forma/convencion que la de arriba)
- * para cuando un PR futuro defina esa fuente -- nunca se invoca desde
- * este PR.
+ * orgAnonimaId para origen=CUENTA_COMPLETA. Primer uso real: I6-15
+ * (src/infra/investigacion/mapaConexionesAgregado.ts), que hashea el
+ * empresaId devuelto por la funcion SQL SECURITY DEFINER
+ * obtener_pares_mapa_para_investigacion -- esa funcion nunca devuelve
+ * filas hasta que exista el consentimiento amplio de investigacion
+ * agregada (ver cabecera de mapaConexionesAgregado.ts), asi que en la
+ * practica esta funcion sigue sin producir datos reales hasta entonces,
+ * pero ya esta conectada, no solo declarada.
  */
 export function calcularOrgAnonimaIdCuentaCompleta(empresaId: string): string {
   return calcularHmac(`${PREFIJO_CUENTA_COMPLETA}:${empresaId}`);
