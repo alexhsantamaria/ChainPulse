@@ -13,6 +13,7 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { obtenerPreguntaSugeridaCuradorPorId } from "@/infra/investigacion/curaduriaPreguntaSugerida";
 import TransicionarPreguntaPanel from "./TransicionarPreguntaPanel";
+import PublicarComoPreguntaBoton from "./PublicarComoPreguntaBoton";
 
 function formatearFecha(fecha: Date | string | null): string {
   if (!fecha) return "—";
@@ -77,6 +78,18 @@ export default async function DetallePreguntaSugeridaPage({ params }: { params: 
       </dl>
 
       <TransicionarPreguntaPanel id={pregunta.id} estadoActual={pregunta.estado} />
+
+      {pregunta.estado === "APROBADA" && (
+        <div className="flex flex-col gap-2 rounded border border-slate-200 p-4">
+          <h3 className="text-sm font-medium text-slate-700">Incorporar al cuestionario</h3>
+          <p className="text-sm text-slate-600">
+            Crea un borrador nuevo del cuestionario de investigación con esta sugerencia ya
+            agregada como pregunta no puntuable. El borrador no se publica solo — falta cargar
+            opciones reales y publicarlo desde el editor de RF20.
+          </p>
+          <PublicarComoPreguntaBoton id={pregunta.id} />
+        </div>
+      )}
     </section>
   );
 }
