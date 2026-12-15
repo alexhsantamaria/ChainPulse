@@ -18,6 +18,13 @@ export interface ContextoEvaluacion {
   subsector: string | null;
   rangoTamano: string | null;
   rolParticipante: string | null;
+  // Ampliacion de filtros de Investigacion (I6-14/I6-21/I6-23,
+  // requerimiento ampliado 2026-12-15). tecnologia: codigo cerrado de la
+  // respuesta a Q5-fuente (null si no fue respondida). periodo: bucket
+  // trimestral ya calculado por el caller (formato "AAAA-Tn") a partir de
+  // EvaluacionExpresV2.periodoInicio -- nunca la fecha exacta.
+  tecnologia: string | null;
+  periodo: string;
 }
 
 /**
@@ -35,6 +42,8 @@ function construirContextoSnapshot(finding: DiagnosticFinding, contexto: Context
     subsector: contexto.subsector,
     rangoTamano: contexto.rangoTamano,
     rolParticipante: contexto.rolParticipante,
+    tecnologia: contexto.tecnologia,
+    periodo: contexto.periodo,
     preguntaCodigos: finding.sourceQuestionIds,
     ruleVersion: finding.ruleVersion,
   };

@@ -2335,6 +2335,28 @@ model DatasetContribution {
   rangoTamano      String?
   rolParticipante  String?
   pais             String
+
+  // Filtros de investigador (I6-14/I6-21/I6-23, requerimiento ampliado
+  // 2026-12-15, MVP-DEFINITIVO.md Seccion 13 §7.1.1 "Filtros por pais,
+  // sector, tamano, rol, tecnologia y periodo"). Nullable igual que el
+  // resto de dimensiones de filtro: una contribucion sin Q5-fuente
+  // respondida no se descarta por eso, solo no entra en ese filtro.
+  //
+  // tecnologia: codigo cerrado de PreguntaVersion.codigo="Q5-fuente"
+  // (opcionSeleccionada -- sap_erp/excel/wms_tms_aps/correo_mensajeria/
+  // varios_sistemas/sin_fuente_definida, ver prisma/seedCuestionarioV2.ts),
+  // nunca el contextoLibre asociado (texto libre, no se usa en
+  // Investigacion -- mismo criterio que el resto de este modelo, "solo
+  // variables no identificables").
+  tecnologia String?
+
+  // periodo: bucket trimestral de EvaluacionExpresV2.periodoInicio
+  // (formato "AAAA-Tn", ej. "2026-T4"), calculado una sola vez al
+  // construir el contextoSnapshot (persistirHallazgos.ts) -- nunca la
+  // fecha exacta, seria demasiado granular/re-identificable para
+  // k-anonimato.
+  periodo String?
+
   preguntaCodigos  String[]
   ruleVersion      String
   estadoCategoria  String?

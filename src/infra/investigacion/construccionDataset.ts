@@ -358,6 +358,11 @@ export interface ContribucionAInsertar {
   readonly rangoTamano: string | null;
   readonly rolParticipante: string | null;
   readonly pais: string;
+  // Ampliacion de filtros de Investigacion (I6-14/I6-21/I6-23,
+  // requerimiento ampliado 2026-12-15) -- mismo tratamiento opcional que
+  // sector/subsector/rangoTamano/rolParticipante.
+  readonly tecnologia: string | null;
+  readonly periodo: string | null;
   readonly preguntaCodigos: string[];
   readonly ruleVersion: string;
   readonly estadoCategoria: string | null;
@@ -407,6 +412,8 @@ export function construirContribucion(
       rangoTamano: comoStringOpcional(objeto.rangoTamano),
       rolParticipante: comoStringOpcional(objeto.rolParticipante),
       pais,
+      tecnologia: comoStringOpcional(objeto.tecnologia),
+      periodo: comoStringOpcional(objeto.periodo),
       preguntaCodigos: comoArregloDeStrings(objeto.preguntaCodigos),
       ruleVersion: hallazgo.ruleVersion,
       estadoCategoria: hallazgo.estadoCategoria,

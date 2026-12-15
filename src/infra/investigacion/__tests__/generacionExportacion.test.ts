@@ -51,6 +51,11 @@ interface DatasetVersionFalso {
 interface ContribucionFalsa {
   dimension: string;
   sector: string | null;
+  pais: string;
+  rangoTamano: string | null;
+  rolParticipante: string | null;
+  tecnologia: string | null;
+  periodo: string | null;
   estadoCategoria: string | null;
   orgAnonimaId: string;
   ruleVersion: string;
@@ -147,9 +152,9 @@ function datasetVersionBase(overrides?: Partial<DatasetVersionFalso>): DatasetVe
  * ya al nivel mas especifico "sector+dimension". */
 function contribucionesPublicables(): ContribucionFalsa[] {
   return [
-    { dimension: "logistica", sector: "retail", estadoCategoria: "alto", orgAnonimaId: "org-a", ruleVersion: "v1" },
-    { dimension: "logistica", sector: "retail", estadoCategoria: "alto", orgAnonimaId: "org-b", ruleVersion: "v1" },
-    { dimension: "logistica", sector: "retail", estadoCategoria: "alto", orgAnonimaId: "org-c", ruleVersion: "v1" },
+    { dimension: "logistica", sector: "retail", pais: "PE", rangoTamano: null, rolParticipante: null, tecnologia: null, periodo: null, estadoCategoria: "alto", orgAnonimaId: "org-a", ruleVersion: "v1" },
+    { dimension: "logistica", sector: "retail", pais: "PE", rangoTamano: null, rolParticipante: null, tecnologia: null, periodo: null, estadoCategoria: "alto", orgAnonimaId: "org-b", ruleVersion: "v1" },
+    { dimension: "logistica", sector: "retail", pais: "PE", rangoTamano: null, rolParticipante: null, tecnologia: null, periodo: null, estadoCategoria: "alto", orgAnonimaId: "org-c", ruleVersion: "v1" },
   ];
 }
 
@@ -160,7 +165,7 @@ function contribucionesPublicables(): ContribucionFalsa[] {
 function contribucionesConUnaIdentidadNoPublicable(): ContribucionFalsa[] {
   return [
     ...contribucionesPublicables(),
-    { dimension: "riesgo", sector: "manufactura", estadoCategoria: "bajo", orgAnonimaId: "org-x", ruleVersion: "v1" },
+    { dimension: "riesgo", sector: "manufactura", pais: "PE", rangoTamano: null, rolParticipante: null, tecnologia: null, periodo: null, estadoCategoria: "bajo", orgAnonimaId: "org-x", ruleVersion: "v1" },
   ];
 }
 
@@ -296,7 +301,7 @@ describe("generarExportacionSolicitud", () => {
       solicitud: solicitudBase(),
       datasetVersion: datasetVersionBase({ umbralOrganizaciones: 20 }),
       contribuciones: [
-        { dimension: "logistica", sector: "retail", estadoCategoria: "alto", orgAnonimaId: "org-a", ruleVersion: "v1" },
+        { dimension: "logistica", sector: "retail", pais: "PE", rangoTamano: null, rolParticipante: null, tecnologia: null, periodo: null, estadoCategoria: "alto", orgAnonimaId: "org-a", ruleVersion: "v1" },
       ],
     });
 
@@ -323,7 +328,7 @@ describe("generarExportacionSolicitud", () => {
     const objeto = almacenamiento.leerParaPrueba(clave);
     expect(objeto).toBeDefined();
     expect(objeto?.contenido.toString("utf8").trim()).toBe(
-      ["datasetVersion", "dimension", "sector", "nivelGeneralizacion", "estadoCategoria", "totalContribuciones", "totalOrganizaciones", "ruleVersion"].join(","),
+      ["datasetVersion", "dimension", "sector", "pais", "rangoTamano", "rolParticipante", "tecnologia", "periodo", "nivelGeneralizacion", "estadoCategoria", "totalContribuciones", "totalOrganizaciones", "ruleVersion"].join(","),
     );
     expect(estado.solicitud?.estado).toBe("COMPLETADA");
   });
@@ -556,7 +561,12 @@ describe("generarExportacionSolicitud", () => {
       datasetVersion: 7,
       dimension: "logistica",
       sector: "retail",
-      nivelGeneralizacion: "sector+dimension",
+      pais: "PE",
+      rangoTamano: null,
+      rolParticipante: null,
+      tecnologia: null,
+      periodo: null,
+      nivelGeneralizacion: "sector+pais+tamano+rol+tecnologia+periodo",
       estadoCategoria: "alto",
       totalContribuciones: 3,
       totalOrganizaciones: 3,

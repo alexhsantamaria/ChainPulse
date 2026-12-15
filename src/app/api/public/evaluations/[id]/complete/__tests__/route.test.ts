@@ -94,6 +94,12 @@ describe("POST /complete -- I2-34: siempre Macro puro, aun con detalleDesbloquea
       respuestas: [],
       hallazgos: [],
       detalleDesbloqueado: false,
+      // Ampliacion de filtros de Investigacion (I6-14/I6-21/I6-23,
+      // 2026-12-15): la ruta ahora tambien lee periodoInicio para armar
+      // el bucket trimestral del contexto -- sin esto, calcularPeriodoTrimestral
+      // lanza sobre un Date undefined y la rama atrapa el error (500), no
+      // lo que esta prueba quiere ejercitar.
+      periodoInicio: new Date("2026-10-01T00:00:00.000Z"),
     });
     construirRespuestasV2Mock.mockReturnValue({ respuestasV2: [], respuestaIdPorCodigo: {}, preguntasFaltantes: [] });
     calcularDiagnosticoV2Mock.mockReturnValue([]);
