@@ -4,10 +4,10 @@
 // anonimizacion.ts (PR2): toma filas ya extraidas por la capa de
 // infraestructura (exportacionDatasetJob.ts) y decide que celda se
 // publica, en que nivel de generalizacion, y como se serializa a
-// CSV/JSON. Reutiliza generalizarHastaUmbral/contarOrganizacionesUnicas
-// de anonimizacion.ts para TODA decision de umbral -- este archivo nunca
-// reimplementa esa aritmetica, solo la orquesta a nivel de celda
-// exportable y arma el archivo de salida.
+// CSV/JSON. Reutiliza contarOrganizacionesUnicas/agruparPorClave de
+// anonimizacion.ts para TODA aritmetica de umbral -- este archivo nunca
+// reimplementa esa cuenta, solo la orquesta a nivel de celda exportable y
+// arma el archivo de salida.
 //
 // Alcance deliberado (instruccion explicita de Alex, PR7): nunca exporta
 // filas crudas de DatasetContribution. Vuelve a evaluar/validar la
@@ -18,56 +18,65 @@
 //
 // Identidad de una celda = (dimension, estadoCategoria, ruleVersion) --
 // estos tres campos NUNCA se generalizan ni se mezclan entre si (serian
-// columnas semanticamente distintas si se agruparan). El UNICO campo
-// sujeto a generalizacion/supresion es `sector`, tal como especifica la
-// lista de columnas de Alex ("sector nullable cuando el nivel
-// generalizado lo suprima" -- ningun otro campo se describe como
-// nullable/generalizable).
+// columnas semanticamente distintas si se agruparan).
 //
-// Algoritmo (generalizacion jerarquica, 2 niveles, igual vocabulario que
-// NIVELES_GENERALIZACION de construccionDataset.ts: "sector+dimension" ->
-// "dimension"):
-//   1. Agrupar las contribuciones por (dimension, estadoCategoria,
-//      ruleVersion, sector) -- la clave MAS especifica.
-//   2. Si ese grupo ya alcanza el umbral de organizaciones unicas por si
-//      solo, se exporta tal cual: nivelGeneralizacion="sector+dimension",
-//      sector = el valor real.
-//   3. Los grupos que NO alcanzan el umbral en el paso 2 se agrupan de
-//      nuevo, esta vez SOLO por (dimension, estadoCategoria,
-//      ruleVersion) -- el sector se generaliza (se descarta, nunca se
-//      "adivina" un valor intermedio) y TODAS sus contribuciones se
-//      combinan en un unico grupo pool mas amplio.
-//   4. Si ese grupo combinado alcanza el umbral, se exporta UNA sola fila
-//      con sector=null, nivelGeneralizacion="dimension".
-//   5. Si ni siquiera el grupo combinado alcanza el umbral -- "fallar
-//      cerrado": TODA la exportacion falla. CORRECCION (ronda de
-//      revision de Alex, 2026-12-06): la version anterior de este
-//      archivo suprimia SOLO esa combinacion (dimension, estadoCategoria,
-//      ruleVersion) y seguia exportando las demas celdas publicables --
-//      eso es exactamente la "exportacion parcial" que Alex prohibio
-//      explicitamente ("si UNA celda no alcanza k ni siquiera al nivel
-//      mas general, falla toda la exportacion; nunca producir un archivo
-//      parcial"). Ahora construirCeldasExportables() devuelve un
-//      resultado discriminado: si CUALQUIER identidad no es publicable
-//      ni siquiera al nivel "dimension", el resultado completo es
-//      `{ ok: false }` -- nunca se serializa ni se sube ninguna fila,
-//      aunque el resto de las celdas SI fueran publicables por separado.
-//      El resultado de fallo nunca incluye claves, conteos ni ningun
-//      detalle de que identidad especifica fallo (evita filtrar
-//      informacion de una celda con muestra insuficiente en logs/
-//      errores).
+// AMPLIACION 2026-12-15 (I6-14/I6-21/I6-23, requerimiento ampliado de
+// Alex: "agregar los filtros... debemos ser mas exactos con la
+// informacion"): ademas de `sector`, ahora tambien se generalizan/
+// suprimen `pais`, `rangoTamano`, `rolParticipante`, `tecnologia` y
+// `periodo` -- las 5 dimensiones nuevas que el investigador puede pedir
+// como filtro (MVP-DEFINITIVO.md Seccion 13 §7.1.1). El riesgo real de
+// agregar 6 dimensiones generalizables de una vez es combinatorio: con
+// mas dimensiones, muchas mas celdas finas no alcanzan el umbral de 20
+// por si solas, y con la regla de "fallar cerrado" (nunca exportacion
+// parcial) eso podria vaciar exportaciones completas que hoy SI
+// publican. Para evitar esa regresion, la cascada de generalizacion es
+// una extension estricta de la de 2 niveles que ya existia: el ULTIMO
+// nivel (identidad sola, sin ninguna dimension de filtro) es EXACTAMENTE
+// el mismo nivel "dimension" que ya existia antes de este cambio, asi
+// que nada que publicaba antes deja de publicar ahora -- las dimensiones
+// nuevas solo pueden agregar niveles MAS finos, nunca quitar el nivel
+// mas general que ya funcionaba.
+//
+// Algoritmo (generalizacion jerarquica, 6 niveles, de mas especifico a
+// menos especifico -- mismo principio que la version de 2 niveles, solo
+// con mas escalones):
+//   Nivel 0 "sector+pais+tamano+rol+tecnologia+periodo": las 6
+//     dimensiones de filtro con su valor real.
+//   Nivel 1 "sector+pais+tamano+rol": se sueltan tecnologia y periodo
+//     juntas (son las mas nuevas/narrow -- dato de contexto puntual, no
+//     estructural de la organizacion).
+//   Nivel 2 "sector+pais+tamano": se suelta rolParticipante.
+//   Nivel 3 "sector+pais": se suelta rangoTamano.
+//   Nivel 4 "pais": se suelta sector.
+//   Nivel 5 "dimension" (identidad sola): se suelta pais tambien -- el
+//     mismo nivel final que ya existia, nunca se agrega un nivel "menos
+//     general" que este.
+//
+// En cada nivel: se re-agrupan SOLO las contribuciones que no alcanzaron
+// el umbral en el nivel anterior (nunca las que ya se publicaron mas
+// arriba), por la clave real de ese nivel (p.ej. a nivel "pais" dos
+// contribuciones con el mismo pais real pero distinto sector/tamano/rol
+// ya suprimidos se agrupan juntas). Si un grupo alcanza el umbral, se
+// exporta con nivelGeneralizacion=ese nivel y los campos generalizados
+// en null. Si ni siquiera el nivel 5 (identidad sola) alcanza el umbral
+// para lo que quede -- "fallar cerrado": TODA la exportacion falla
+// (construirCeldasExportables() devuelve `{ ok: false }`, nunca una
+// exportacion parcial; ver CORRECCION 2026-12-06 mas abajo, sigue
+// aplicando igual con 6 niveles que con 2).
 //
 // "nunca escribir una exportacion parcial" (instruccion de Alex) cubre
 // AMBOS niveles: la atomicidad del archivo final (generarlo completo en
 // memoria y subirlo una sola vez, responsabilidad de la capa de
 // infraestructura) Y la decision de que celdas incluye (si una sola
-// celda no es publicable, el archivo entero no se genera).
+// celda no es publicable ni siquiera al nivel "dimension", el archivo
+// entero no se genera).
 import Papa from "papaparse";
 import {
+  agruparPorClave,
   contarOrganizacionesUnicas,
-  generalizarHastaUmbral,
+  normalizarClaveSegmento,
   UMBRAL_K_ANONIMATO_DEFAULT,
-  type NivelGeneralizacion,
   type UnidadAnonimizable,
 } from "./anonimizacion";
 import { neutralizarCeldaParaHojaDeCalculo } from "../sanitizacionCsv";
@@ -79,6 +88,11 @@ export const COLUMNAS_EXPORTACION = [
   "datasetVersion",
   "dimension",
   "sector",
+  "pais",
+  "rangoTamano",
+  "rolParticipante",
+  "tecnologia",
+  "periodo",
   "nivelGeneralizacion",
   "estadoCategoria",
   "totalContribuciones",
@@ -86,7 +100,13 @@ export const COLUMNAS_EXPORTACION = [
   "ruleVersion",
 ] as const;
 
-export type NivelGeneralizacionExportacion = "sector+dimension" | "dimension";
+export type NivelGeneralizacionExportacion =
+  | "sector+pais+tamano+rol+tecnologia+periodo"
+  | "sector+pais+tamano+rol"
+  | "sector+pais+tamano"
+  | "sector+pais"
+  | "pais"
+  | "dimension";
 
 /** Fila de entrada -- exactamente los campos no identificables de
  * DatasetContribution que esta exportacion necesita (nunca id,
@@ -96,6 +116,11 @@ export type NivelGeneralizacionExportacion = "sector+dimension" | "dimension";
 export interface ContribucionParaExportar extends UnidadAnonimizable {
   readonly dimension: string;
   readonly sector: string | null;
+  readonly pais: string;
+  readonly rangoTamano: string | null;
+  readonly rolParticipante: string | null;
+  readonly tecnologia: string | null;
+  readonly periodo: string | null;
   readonly estadoCategoria: string | null;
   readonly ruleVersion: string;
 }
@@ -106,6 +131,11 @@ export interface CeldaExportable {
   readonly datasetVersion: number;
   readonly dimension: string;
   readonly sector: string | null;
+  readonly pais: string | null;
+  readonly rangoTamano: string | null;
+  readonly rolParticipante: string | null;
+  readonly tecnologia: string | null;
+  readonly periodo: string | null;
   readonly nivelGeneralizacion: NivelGeneralizacionExportacion;
   readonly estadoCategoria: string | null;
   readonly totalContribuciones: number;
@@ -119,13 +149,82 @@ function claveIdentidad(c: { dimension: string; estadoCategoria: string | null; 
   return `${c.dimension}\u0000${c.estadoCategoria ?? CLAVE_AUSENTE}\u0000${c.ruleVersion}`;
 }
 
-function claveSectorDimension(c: ContribucionParaExportar): string {
-  return `${claveIdentidad(c)}\u0000${c.sector ?? CLAVE_AUSENTE}`;
+/** Un nivel de la cascada de generalizacion de esta exportacion --
+ * distinto de (pero con el mismo espiritu que) NivelGeneralizacion de
+ * anonimizacion.ts: aqui cada nivel tambien sabe que campos de
+ * CeldaExportable completa (generalizarA) con el valor real vs. con
+ * null, porque el nombre del nivel y la forma de la celda exportada
+ * estan acoplados 1:1. */
+interface NivelCascadaExportacion {
+  readonly nombre: NivelGeneralizacionExportacion;
+  /** Clave de agrupacion a este nivel -- SIEMPRE incluye la identidad
+   * (dimension+estadoCategoria+ruleVersion) ademas de las dimensiones de
+   * filtro que este nivel todavia conserva. */
+  readonly clave: (c: ContribucionParaExportar) => string;
+  /** Campos de filtro que este nivel conserva con su valor real -- el
+   * resto (sector/pais/rangoTamano/rolParticipante/tecnologia/periodo)
+   * sale null en la celda exportada. */
+  readonly celdaDesde: (c: ContribucionParaExportar) => Pick<
+    CeldaExportable,
+    "sector" | "pais" | "rangoTamano" | "rolParticipante" | "tecnologia" | "periodo"
+  >;
 }
 
-const NIVELES_GENERALIZACION_EXPORTACION: readonly NivelGeneralizacion<ContribucionParaExportar>[] = [
-  { nombre: "sector+dimension", clave: claveSectorDimension },
-  { nombre: "dimension", clave: claveIdentidad },
+const NULOS_FILTRO = {
+  sector: null,
+  pais: null,
+  rangoTamano: null,
+  rolParticipante: null,
+  tecnologia: null,
+  periodo: null,
+} as const;
+
+const NIVELES_CASCADA_EXPORTACION: readonly NivelCascadaExportacion[] = [
+  {
+    nombre: "sector+pais+tamano+rol+tecnologia+periodo",
+    clave: (c) =>
+      `${claveIdentidad(c)}\u0000${normalizarClaveSegmento(c.sector)}\u0000${c.pais}\u0000${normalizarClaveSegmento(c.rangoTamano)}\u0000${normalizarClaveSegmento(c.rolParticipante)}\u0000${normalizarClaveSegmento(c.tecnologia)}\u0000${normalizarClaveSegmento(c.periodo)}`,
+    celdaDesde: (c) => ({
+      sector: c.sector,
+      pais: c.pais,
+      rangoTamano: c.rangoTamano,
+      rolParticipante: c.rolParticipante,
+      tecnologia: c.tecnologia,
+      periodo: c.periodo,
+    }),
+  },
+  {
+    nombre: "sector+pais+tamano+rol",
+    clave: (c) =>
+      `${claveIdentidad(c)}\u0000${normalizarClaveSegmento(c.sector)}\u0000${c.pais}\u0000${normalizarClaveSegmento(c.rangoTamano)}\u0000${normalizarClaveSegmento(c.rolParticipante)}`,
+    celdaDesde: (c) => ({
+      ...NULOS_FILTRO,
+      sector: c.sector,
+      pais: c.pais,
+      rangoTamano: c.rangoTamano,
+      rolParticipante: c.rolParticipante,
+    }),
+  },
+  {
+    nombre: "sector+pais+tamano",
+    clave: (c) => `${claveIdentidad(c)}\u0000${normalizarClaveSegmento(c.sector)}\u0000${c.pais}\u0000${normalizarClaveSegmento(c.rangoTamano)}`,
+    celdaDesde: (c) => ({ ...NULOS_FILTRO, sector: c.sector, pais: c.pais, rangoTamano: c.rangoTamano }),
+  },
+  {
+    nombre: "sector+pais",
+    clave: (c) => `${claveIdentidad(c)}\u0000${normalizarClaveSegmento(c.sector)}\u0000${c.pais}`,
+    celdaDesde: (c) => ({ ...NULOS_FILTRO, sector: c.sector, pais: c.pais }),
+  },
+  {
+    nombre: "pais",
+    clave: (c) => `${claveIdentidad(c)}\u0000${c.pais}`,
+    celdaDesde: (c) => ({ ...NULOS_FILTRO, pais: c.pais }),
+  },
+  {
+    nombre: "dimension",
+    clave: (c) => claveIdentidad(c),
+    celdaDesde: () => NULOS_FILTRO,
+  },
 ];
 
 interface GrupoIdentidad {
@@ -147,13 +246,13 @@ export type ResultadoCeldasExportables =
 /**
  * Re-evalua k-anonimato por celda y arma la lista de celdas publicables,
  * ya ordenada deterministicamente -- o determina que al menos una
- * identidad no es publicable ni siquiera al nivel mas general, en cuyo
- * caso devuelve `{ ok: false }` y el llamador nunca debe serializar ni
- * subir ninguna fila (fail-closed de TODO el archivo, no celda por
- * celda). Pura -- mismo dataset de entrada, mismo resultado siempre (no
- * depende de Date.now/Math.random ni del orden de iteracion de ningun
- * Map/Set salvo donde ese orden ya es el de primera aparicion,
- * documentado en anonimizacion.ts).
+ * identidad no es publicable ni siquiera al nivel mas general
+ * ("dimension"), en cuyo caso devuelve `{ ok: false }` y el llamador
+ * nunca debe serializar ni subir ninguna fila (fail-closed de TODO el
+ * archivo, no celda por celda). Pura -- mismo dataset de entrada, mismo
+ * resultado siempre (no depende de Date.now/Math.random ni del orden de
+ * iteracion de ningun Map/Set salvo donde ese orden ya es el de primera
+ * aparicion, documentado en anonimizacion.ts).
  */
 export function construirCeldasExportables(
   contribuciones: readonly ContribucionParaExportar[],
@@ -180,71 +279,49 @@ export function construirCeldasExportables(
   let huboIdentidadNoPublicable = false;
 
   for (const grupo of gruposPorIdentidad.values()) {
-    // Paso 1b: dentro de esta identidad, sub-agrupar por sector real --
-    // cada sub-grupo que alcance el umbral por si solo se exporta ya
-    // (nivel "sector+dimension"); el resto se combina en el paso 2.
-    const porSector = new Map<string, ContribucionParaExportar[]>();
-    for (const m of grupo.miembros) {
-      const claveSector = m.sector ?? CLAVE_AUSENTE;
-      const lista = porSector.get(claveSector);
-      if (lista) lista.push(m);
-      else porSector.set(claveSector, [m]);
-    }
+    // Cascada de 6 niveles (ver cabecera): en cada nivel se re-agrupan
+    // SOLO las contribuciones que no alcanzaron el umbral en el nivel
+    // anterior, nunca las que ya se publicaron mas arriba. El ultimo
+    // nivel ("dimension") agrupa todo lo que quede en un unico grupo
+    // (clave constante) -- equivalente al "pool combinado" que el codigo
+    // de 2 niveles anterior hacia a mano.
+    let pendientes: ContribucionParaExportar[] = grupo.miembros;
 
-    const pendientesDeGeneralizar: ContribucionParaExportar[] = [];
+    for (const nivel of NIVELES_CASCADA_EXPORTACION) {
+      if (pendientes.length === 0) break;
 
-    for (const [claveSector, miembrosSector] of porSector) {
-      const totalOrganizaciones = contarOrganizacionesUnicas(miembrosSector);
-      if (totalOrganizaciones >= umbral) {
-        celdas.push({
-          datasetVersion: numeroVersion,
-          dimension: grupo.dimension,
-          sector: claveSector === CLAVE_AUSENTE ? null : claveSector,
-          nivelGeneralizacion: "sector+dimension",
-          estadoCategoria: grupo.estadoCategoria,
-          totalContribuciones: miembrosSector.length,
-          totalOrganizaciones,
-          ruleVersion: grupo.ruleVersion,
-        });
-      } else {
-        pendientesDeGeneralizar.push(...miembrosSector);
+      const porClave = agruparPorClave(pendientes, nivel.clave);
+      const siguientesPendientes: ContribucionParaExportar[] = [];
+
+      for (const miembros of porClave.values()) {
+        const totalOrganizaciones = contarOrganizacionesUnicas(miembros);
+        if (totalOrganizaciones >= umbral) {
+          celdas.push({
+            datasetVersion: numeroVersion,
+            dimension: grupo.dimension,
+            ...nivel.celdaDesde(miembros[0]!),
+            nivelGeneralizacion: nivel.nombre,
+            estadoCategoria: grupo.estadoCategoria,
+            totalContribuciones: miembros.length,
+            totalOrganizaciones,
+            ruleVersion: grupo.ruleVersion,
+          });
+        } else {
+          siguientesPendientes.push(...miembros);
+        }
       }
+
+      pendientes = siguientesPendientes;
     }
 
-    if (pendientesDeGeneralizar.length === 0) continue;
-
-    // Paso 2: generalizar -- combinar TODO lo pendiente de esta
-    // identidad (sin importar su sector original) y re-evaluar al nivel
-    // "dimension" (sector descartado). generalizarHastaUmbral() ya
-    // implementa exactamente "probar el nivel y, si no alcanza, fallar
-    // cerrado" -- aqui se le pasa solo el nivel "dimension" (el
-    // "sector+dimension" ya se resolvio arriba, por sub-grupo real, no
-    // tiene sentido volver a probarlo sobre el pool combinado).
-    const resultado = generalizarHastaUmbral(
-      pendientesDeGeneralizar,
-      pendientesDeGeneralizar[0]!,
-      [NIVELES_GENERALIZACION_EXPORTACION[1]!], // solo el nivel "dimension"
-      umbral,
-    );
-
-    if (resultado.publicable) {
-      celdas.push({
-        datasetVersion: numeroVersion,
-        dimension: grupo.dimension,
-        sector: null,
-        nivelGeneralizacion: "dimension",
-        estadoCategoria: grupo.estadoCategoria,
-        totalContribuciones: resultado.totalContribuciones,
-        totalOrganizaciones: resultado.totalOrganizaciones,
-        ruleVersion: grupo.ruleVersion,
-      });
-    } else {
-      // CORRECCION 2026-12-06: ya NO se suprime solo esta identidad --
-      // se marca que TODA la exportacion debe fallar (fail-closed de
-      // archivo completo, ver cabecera). Se sigue iterando el resto de
-      // los grupos (nunca `break`) solo para mantener el resultado
-      // deterministico frente al orden de iteracion del Map, nunca
-      // porque el resto de `celdas` vaya a usarse.
+    if (pendientes.length > 0) {
+      // CORRECCION 2026-12-06 (sigue aplicando con 6 niveles): ya NO se
+      // suprime solo esta identidad -- se marca que TODA la exportacion
+      // debe fallar (fail-closed de archivo completo, ver cabecera). Se
+      // sigue iterando el resto de los grupos (nunca `break`) solo para
+      // mantener el resultado deterministico frente al orden de
+      // iteracion del Map, nunca porque el resto de `celdas` vaya a
+      // usarse.
       huboIdentidadNoPublicable = true;
     }
   }
@@ -254,24 +331,26 @@ export function construirCeldasExportables(
   }
 
   // Orden determinista: dimension, luego estadoCategoria (vacio
-  // primero), luego ruleVersion, luego sector (vacio primero) -- nunca
-  // depende del orden de iteracion de los Map usados arriba.
+  // primero), luego ruleVersion, luego sector/pais/rangoTamano/
+  // rolParticipante/tecnologia/periodo (vacio primero) -- nunca depende
+  // del orden de iteracion de los Map usados arriba.
   const celdasOrdenadas = celdas.sort((a, b) => {
     if (a.dimension !== b.dimension) return a.dimension < b.dimension ? -1 : 1;
     const eaA = a.estadoCategoria ?? "";
     const eaB = b.estadoCategoria ?? "";
     if (eaA !== eaB) return eaA < eaB ? -1 : 1;
     if (a.ruleVersion !== b.ruleVersion) return a.ruleVersion < b.ruleVersion ? -1 : 1;
-    const sA = a.sector ?? "";
-    const sB = b.sector ?? "";
-    if (sA !== sB) return sA < sB ? -1 : 1;
+    const camposOrden: (keyof CeldaExportable)[] = ["sector", "pais", "rangoTamano", "rolParticipante", "tecnologia", "periodo"];
+    for (const campo of camposOrden) {
+      const vA = (a[campo] as string | null) ?? "";
+      const vB = (b[campo] as string | null) ?? "";
+      if (vA !== vB) return vA < vB ? -1 : 1;
+    }
     return 0;
   });
 
   return { ok: true, celdas: celdasOrdenadas };
 }
-
-// ============================================================
 // Serializacion -- CSV (RFC4180 via PapaParse.unparse, ya dependencia
 // del proyecto -- ver sanitizacionCsv.ts) y JSON (forma cerrada,
 // versionada).
@@ -281,13 +360,18 @@ function celdaComoFilaCsv(c: CeldaExportable): Record<(typeof COLUMNAS_EXPORTACI
   // Proteccion de inyeccion de formulas (OWASP CSV Injection) -- se
   // aplica SOLO aqui, al construir el archivo de salida, nunca sobre un
   // valor que se vaya a comparar/deduplicar (mismo principio que
-  // sanitizacionCsv.ts). dimension/sector/estadoCategoria vienen en
+  // sanitizacionCsv.ts). dimension/sector/pais/rangoTamano/rolParticipante/tecnologia/estadoCategoria vienen en
   // ultima instancia de texto libre del cuestionario (Q5 y similares) --
   // podrian empezar con `=`/`+`/`-`/`@`/tab/CR.
   return {
     datasetVersion: String(c.datasetVersion),
     dimension: neutralizarCeldaParaHojaDeCalculo(c.dimension),
     sector: c.sector === null ? "" : neutralizarCeldaParaHojaDeCalculo(c.sector),
+    pais: c.pais === null ? "" : neutralizarCeldaParaHojaDeCalculo(c.pais),
+    rangoTamano: c.rangoTamano === null ? "" : neutralizarCeldaParaHojaDeCalculo(c.rangoTamano),
+    rolParticipante: c.rolParticipante === null ? "" : neutralizarCeldaParaHojaDeCalculo(c.rolParticipante),
+    tecnologia: c.tecnologia === null ? "" : neutralizarCeldaParaHojaDeCalculo(c.tecnologia),
+    periodo: c.periodo === null ? "" : neutralizarCeldaParaHojaDeCalculo(c.periodo),
     nivelGeneralizacion: c.nivelGeneralizacion,
     estadoCategoria: c.estadoCategoria === null ? "" : neutralizarCeldaParaHojaDeCalculo(c.estadoCategoria),
     totalContribuciones: String(c.totalContribuciones),

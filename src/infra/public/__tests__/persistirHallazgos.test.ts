@@ -40,6 +40,8 @@ const CONTEXTO: ContextoEvaluacion = {
   subsector: null,
   rangoTamano: null,
   rolParticipante: null,
+  tecnologia: null,
+  periodo: "2026-T4",
 };
 
 function construirTxFake() {

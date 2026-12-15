@@ -574,15 +574,41 @@ export async function generarExportacionSolicitud(
     // Generar todo el contenido en memoria -- SOLO columnas no
     // identificables de DatasetContribution (nunca id, datasetVersionId,
     // createdAt).
-    const filasCrudas: { dimension: string; sector: string | null; estadoCategoria: string | null; orgAnonimaId: string; ruleVersion: string }[] =
-      await tx.datasetContribution.findMany({
-        where: { datasetVersionId: datasetVersion.id },
-        select: { dimension: true, sector: true, estadoCategoria: true, orgAnonimaId: true, ruleVersion: true },
-      });
+    const filasCrudas: {
+      dimension: string;
+      sector: string | null;
+      pais: string;
+      rangoTamano: string | null;
+      rolParticipante: string | null;
+      tecnologia: string | null;
+      periodo: string | null;
+      estadoCategoria: string | null;
+      orgAnonimaId: string;
+      ruleVersion: string;
+    }[] = await tx.datasetContribution.findMany({
+      where: { datasetVersionId: datasetVersion.id },
+      select: {
+        dimension: true,
+        sector: true,
+        pais: true,
+        rangoTamano: true,
+        rolParticipante: true,
+        tecnologia: true,
+        periodo: true,
+        estadoCategoria: true,
+        orgAnonimaId: true,
+        ruleVersion: true,
+      },
+    });
 
     const contribuciones: ContribucionParaExportar[] = filasCrudas.map((f) => ({
       dimension: f.dimension,
       sector: f.sector,
+      pais: f.pais,
+      rangoTamano: f.rangoTamano,
+      rolParticipante: f.rolParticipante,
+      tecnologia: f.tecnologia,
+      periodo: f.periodo,
       estadoCategoria: f.estadoCategoria,
       ruleVersion: f.ruleVersion,
       orgAnonimaId: f.orgAnonimaId,

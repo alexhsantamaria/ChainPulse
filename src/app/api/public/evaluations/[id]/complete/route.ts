@@ -10,6 +10,8 @@ import { prisma } from "@/infra/prisma/client";
 import * as Sentry from "@sentry/nextjs";
 import { logError } from "@/infra/log";
 import { construirRespuestasV2 } from "@/infra/public/construirRespuestasV2";
+import { extraerTecnologia } from "@/infra/public/extraerTecnologia";
+import { calcularPeriodoTrimestral } from "@/domain/investigacion/periodoTrimestral";
 import { persistirHallazgos } from "@/infra/public/persistirHallazgos";
 import { obtenerIndiceOpcionQ1 } from "@/infra/public/obtenerIndiceQ1";
 import { ordenarHallazgosPersistidos } from "@/infra/public/ordenarHallazgosPersistidos";
@@ -61,6 +63,10 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       subsector: evaluacion.subsector,
       rangoTamano: evaluacion.rangoTamano,
       rolParticipante: evaluacion.rolParticipante,
+      // Ampliacion de filtros de Investigacion (I6-14/I6-21/I6-23,
+      // requerimiento ampliado 2026-12-15).
+      tecnologia: extraerTecnologia(evaluacion.cuestionarioVersion.preguntas, evaluacion.respuestas),
+      periodo: calcularPeriodoTrimestral(evaluacion.periodoInicio),
     };
 
     const hallazgosCreados = await prisma.$transaction((tx: Prisma.TransactionClient) =>
