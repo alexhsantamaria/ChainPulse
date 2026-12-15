@@ -1,15 +1,13 @@
-// RF24 -- helper EXCLUSIVO DE PRUEBA, bajo __tests__/ (CORRECCION Alex
-// 2026-10-22, punto 6): este modulo reubico aqui desde
-// src/infra/rf24/tokenDerivacion.ts (produccion) porque, revisado el
-// alcance real de PR-A, NINGUN codigo de PR-A fuera de las pruebas de
-// integracion lo invoca -- su unico consumidor real es
-// rf24DespachoYReconciliacion.integration.test.ts (Pruebas 13/14), que
-// lo usa para construir un tokenHash real y deterministico con el que
-// ejercitar la idempotencia de asignar_token_pendiente contra Postgres
-// real. El despachador que normalmente llamaria a esta derivacion para
-// enviar un correo real (Resend) es PR-B, todavia no autorizado -- este
-// modulo NO debe tratarse como codigo de produccion listo para usar
-// hasta que PR-B lo reintroduzca (o reautorice) en su propio alcance.
+// RF24 -- derivacion determinista de token (produccion), PR-B.
+// Promovido verbatim desde src/infra/rf24/__tests__/derivacionTokenPrueba.ts
+// (CORRECCION Alex 2026-10-22, punto 6, que lo habia movido a __tests__/
+// porque ningun codigo de PR-A fuera de rf24DespachoYReconciliacion.
+// integration.test.ts lo invocaba todavia) -- PR-B (Alex, 2026-12-15:
+// "Autorizar RF24 completo ahora") es exactamente el alcance que esa
+// correccion preveia para reintroducirlo aca. Logica sin cambios; unica
+// diferencia es la ubicacion y este comentario de cabecera. Consumido
+// ahora por src/infra/rf24/despachoSolicitudDerechos.ts (produccion) ademas
+// de por la prueba de integracion ya existente.
 //
 // Derivacion determinista del token (HMAC-SHA256 versionado, mecanismo
 // ya cerrado en el diseno -- autorizacion de PR-A, "Token e
