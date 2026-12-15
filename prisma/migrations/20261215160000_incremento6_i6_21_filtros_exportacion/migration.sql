@@ -1,0 +1,27 @@
+-- Incremento 6 -- Investigacion, I6-21 (fila P de la matriz v12;
+-- chainpulse/auditoria-filas-p-incremento6-2026-12-15.md). Filtros reales
+-- (pais/sector/subsector/rangoTamano/rolParticipante + rango de periodo)
+-- en la solicitud de exportacion del Investigador. Ver el comentario de
+-- cabecera extenso en src/domain/investigacion/solicitudExportacion.ts
+-- (seccion "I6-21") para el porque de cada decision de diseno, incluida
+-- la correccion a la propia auditoria ("tecnologia" no existe en el
+-- schema; "sin migracion nueva" no era correcto porque el job de
+-- generacion corre asincrono via pg-boss).
+--
+-- Migracion ADITIVA: una sola columna nueva, nullable, en una tabla
+-- existente. No reinterpreta ni modifica ninguna columna ya presente, no
+-- agrega constraints nuevos, no cambia ningun GRANT (el GRANT SELECT,
+-- INSERT, UPDATE ya otorgado a chainpulse_app sobre
+-- solicitudes_exportacion_investigador, en
+-- 20261205230000_incremento6_pr5b_schema_seguimiento_exportacion, cubre
+-- la tabla completa, columnas futuras incluidas -- Postgres no otorga
+-- GRANTs por columna a menos que se pida explicitamente).
+--
+-- NO EJECUTADA contra ninguna base durante su preparacion -- mismo
+-- criterio que el resto de las migraciones de este incremento (Alex no
+-- autorizo correr prisma migrate dev/deploy ni tocar Neon en este
+-- paquete); queda lista para aplicarse solo con autorizacion separada.
+--
+-- Debe correr con la credencial neondb_owner (dueña de la tabla), igual
+-- que el resto de las migraciones de este repo.
+ALTER TABLE "solicitudes_exportacion_investigador" ADD COLUMN "filtros" JSONB;

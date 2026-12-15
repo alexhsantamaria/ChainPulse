@@ -46,6 +46,7 @@
 //
 // PR5 -- cambio de clave de busqueda, de "id" (cuid interno) a "numero".
 import { logError } from "../log";
+import type { FiltrosExportacionInvestigador } from "@/domain/investigacion/solicitudExportacion";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mismo criterio que TxInvestigacion en construccionDataset.ts: engineType="client" (ADR-0003) tipa PrismaClient/Tx como any en este entorno.
 export type TxAccesoInvestigador = any;
@@ -109,6 +110,12 @@ async function registrarIntento(
     accion: string;
     motivoInterno: MotivoInternoAcceso;
     exito: boolean;
+    // I6-21 -- SOLO presente para ACCION_SOLICITAR_EXPORTACION; nunca se
+    // confunde con el proposito de este campo historico (metadata de
+    // CADA intento de acceso, exito o no) -- los filtros reales de
+    // exportacion se agregan como una clave adicional, nunca reemplazan
+    // exito/motivo/numeroSolicitado.
+    filtrosExportacion?: FiltrosExportacionInvestigador;
   },
 ): Promise<void> {
   await tx.bitacoraAccesoInvestigador.create({
@@ -120,6 +127,7 @@ async function registrarIntento(
         exito: datos.exito,
         motivo: datos.motivoInterno,
         numeroSolicitado: datos.numeroSolicitado,
+        ...(datos.filtrosExportacion ? { filtrosExportacion: datos.filtrosExportacion } : {}),
       },
     },
   });
@@ -157,6 +165,9 @@ export async function autorizarAccesoDatasetInvestigador(
   usuarioPlataformaId: string,
   numeroSolicitado: number,
   accion: string = ACCION_CONSULTAR_DATASET,
+  // I6-21 -- solo el llamador de SOLICITAR_EXPORTACION lo pasa
+  // (solicitudExportacion.ts); CONSULTAR_DATASET nunca lo necesita.
+  filtrosExportacion?: FiltrosExportacionInvestigador,
 ): Promise<ResultadoAccesoDatasetInvestigador> {
   let fila: FilaDatasetVersion | null;
   try {
@@ -190,6 +201,7 @@ export async function autorizarAccesoDatasetInvestigador(
       accion,
       motivoInterno,
       exito: disponible,
+      filtrosExportacion,
     });
   } catch (err) {
     // Fail-closed: si la escritura de auditoria de un intento FALLA, se

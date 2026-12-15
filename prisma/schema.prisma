@@ -2558,6 +2558,19 @@ model SolicitudExportacionInvestigador {
   // contrato de exportacion).
   proposito String
 
+  // I6-21 (2026-12-15): filtros reales de la solicitud (pais/sector/
+  // subsector/rangoTamano/rolParticipante + rango de periodo), forma
+  // FiltrosExportacionInvestigador (src/domain/investigacion/
+  // solicitudExportacion.ts). Nullable -- ausente/null = "sin filtro",
+  // igual que toda solicitud creada antes de este campo. Persistido aqui
+  // (y NO en BitacoraAccesoInvestigador.filtrosUsados, que es auditoria
+  // append-only) porque el job que arma el archivo corre ASINCRONO
+  // (pg-boss) y necesita poder leer que filtrar mucho despues del POST
+  // original -- ver generacionExportacion.ts. No es una frontera de
+  // seguridad (el investigador ya esta autorizado para todo el dataset);
+  // solo acota la poblacion de entrada de ESTA exportacion puntual.
+  filtros Json?
+
   estado EstadoSolicitudExportacionInvestigador @default(PENDIENTE)
 
   claveIdempotencia String
