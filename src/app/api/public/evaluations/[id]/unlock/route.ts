@@ -17,6 +17,7 @@ import {
   TEXTO_CONSENTIMIENTO_DIAGNOSTICO,
   TEXTO_CONSENTIMIENTO_INVESTIGACION,
 } from "@/infra/public/textoConsentimiento";
+import { verificarAccesoPublicoVigente } from "@/infra/public/accesoPublicoVigente";
 
 // RF23: el consentimiento de Diagnostico es obligatorio y NO premarcado --
 // z.literal(true) exige que el cliente lo mande expresamente en true
@@ -51,6 +52,15 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   if (!evaluacion) {
     return NextResponse.json({ ok: false, error: "EVALUACION_INEXISTENTE" }, { status: 404 });
   }
+
+  // RF24/PR-C: acceso revocado se comprueba antes de cualquier otra
+  // logica de lectura o escritura de esta ruta (Seccion 10) -- incluida
+  // la rama idempotente "yaDesbloqueado" de abajo.
+  const rechazoAcceso = await verificarAccesoPublicoVigente(prisma, id, evaluacion.accesoPublicoRevocadoEn);
+  if (rechazoAcceso) {
+    return rechazoAcceso;
+  }
+
   if (evaluacion._count.hallazgos === 0) {
     return NextResponse.json({ ok: false, error: "EVALUACION_NO_COMPLETADA" }, { status: 409 });
   }

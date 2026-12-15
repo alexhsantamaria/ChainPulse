@@ -9,6 +9,7 @@ import { prisma } from "@/infra/prisma/client";
 import * as Sentry from "@sentry/nextjs";
 import { logError } from "@/infra/log";
 import { parsearOpciones, resolverOrdenPorValor } from "@/infra/public/opciones";
+import { verificarAccesoPublicoVigente } from "@/infra/public/accesoPublicoVigente";
 
 const respuestaSchema = z
   .object({
@@ -38,6 +39,14 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   if (!evaluacion) {
     return NextResponse.json({ ok: false, error: "EVALUACION_INEXISTENTE" }, { status: 404 });
   }
+
+  // RF24/PR-C: acceso revocado se comprueba antes de cualquier otra
+  // logica de lectura o escritura de esta ruta (Seccion 10).
+  const rechazoAcceso = await verificarAccesoPublicoVigente(prisma, id, evaluacion.accesoPublicoRevocadoEn);
+  if (rechazoAcceso) {
+    return rechazoAcceso;
+  }
+
   if (evaluacion._count.hallazgos > 0) {
     return NextResponse.json({ ok: false, error: "EVALUACION_YA_COMPLETADA" }, { status: 409 });
   }
