@@ -126,6 +126,109 @@ describe("solicitarExportacionInvestigador", () => {
     expect(tx.solicitudExportacionInvestigador.create).not.toHaveBeenCalled();
   });
 
+  // I6-21 -- filtros reales de la solicitud de exportacion.
+  it("I6-21. solicitud con filtros los normaliza (dedupe+orden) y los persiste en data.filtros", async () => {
+    const tx = crearTx({});
+
+    await solicitarExportacionInvestigador(tx, {
+      usuarioPlataformaId: "inv-1",
+      numeroSolicitado: 3,
+      formato: "CSV",
+      proposito: "x",
+      claveIdempotencia: "clave-filtros-1",
+      filtros: { pais: ["Colombia", "Peru", "Peru"], desde: "2026-01-01" },
+    });
+
+    expect(tx.solicitudExportacionInvestigador.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          filtros: { pais: ["Colombia", "Peru"], desde: "2026-01-01" },
+        }),
+      }),
+    );
+  });
+
+  it("I6-21. sin filtros, data.filtros queda undefined (nunca {} ni null)", async () => {
+    const tx = crearTx({});
+
+    await solicitarExportacionInvestigador(tx, {
+      usuarioPlataformaId: "inv-1",
+      numeroSolicitado: 3,
+      formato: "CSV",
+      proposito: "x",
+      claveIdempotencia: "clave-sin-filtros",
+    });
+
+    const llamada = tx.solicitudExportacionInvestigador.create.mock.calls[0]![0];
+    expect(llamada.data.filtros).toBeUndefined();
+  });
+
+  it("I6-21. repeticion con la MISMA clave y filtros equivalentes (otro orden/duplicados) -- reutiliza, 200", async () => {
+    const tx = crearTx({ existentePorClave: { ...SOLICITUD_BASE, filtros: { pais: ["Peru", "Colombia"] } } });
+
+    const resultado = await solicitarExportacionInvestigador(tx, {
+      usuarioPlataformaId: "inv-1",
+      numeroSolicitado: 3,
+      formato: "CSV",
+      proposito: SOLICITUD_BASE.proposito,
+      claveIdempotencia: "clave-abc-1",
+      filtros: { pais: ["Colombia", "Peru", "Peru"] },
+    });
+
+    expect(resultado).toEqual({ ok: true, creada: false, solicitud: expect.objectContaining({ id: "exp-1" }) });
+    expect(tx.solicitudExportacionInvestigador.create).not.toHaveBeenCalled();
+  });
+
+  it("I6-21. misma clave pero con filtros DISTINTOS -- 409 IDEMPOTENCY_KEY_REUSED", async () => {
+    const tx = crearTx({ existentePorClave: { ...SOLICITUD_BASE, filtros: { pais: ["Peru"] } } });
+
+    const resultado = await solicitarExportacionInvestigador(tx, {
+      usuarioPlataformaId: "inv-1",
+      numeroSolicitado: 3,
+      formato: "CSV",
+      proposito: SOLICITUD_BASE.proposito,
+      claveIdempotencia: "clave-abc-1",
+      filtros: { pais: ["Colombia"] },
+    });
+
+    expect(resultado).toEqual({ ok: false, codigoHttp: 409, motivo: "IDEMPOTENCY_KEY_REUSED" });
+  });
+
+  it("I6-21. misma clave, un lado sin filtros y el otro con {} -- se tratan como equivalentes (ambos normalizan a 'sin filtro')", async () => {
+    const tx = crearTx({ existentePorClave: { ...SOLICITUD_BASE, filtros: {} } });
+
+    const resultado = await solicitarExportacionInvestigador(tx, {
+      usuarioPlataformaId: "inv-1",
+      numeroSolicitado: 3,
+      formato: "CSV",
+      proposito: SOLICITUD_BASE.proposito,
+      claveIdempotencia: "clave-abc-1",
+    });
+
+    expect(resultado).toEqual({ ok: true, creada: false, solicitud: expect.objectContaining({ id: "exp-1" }) });
+  });
+
+  it("I6-21. autorizarAccesoDatasetInvestigador registra los filtros normalizados en BitacoraAccesoInvestigador.filtrosUsados.filtrosExportacion", async () => {
+    const tx = crearTx({});
+
+    await solicitarExportacionInvestigador(tx, {
+      usuarioPlataformaId: "inv-1",
+      numeroSolicitado: 3,
+      formato: "CSV",
+      proposito: "x",
+      claveIdempotencia: "clave-bitacora",
+      filtros: { sector: ["Manufactura"] },
+    });
+
+    expect(tx.bitacoraAccesoInvestigador.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          filtrosUsados: expect.objectContaining({ filtrosExportacion: { sector: ["Manufactura"] } }),
+        }),
+      }),
+    );
+  });
+
   it("13. distinta clave con una solicitud ACTIVA para el mismo dataset+investigador -- 409 SOLICITUD_EXPORTACION_ACTIVA", async () => {
     const tx = crearTx({ activaExistente: { id: "exp-otra" } });
 

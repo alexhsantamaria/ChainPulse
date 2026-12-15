@@ -92,6 +92,9 @@ export async function POST(request: Request, context: { params: Promise<{ versio
     formato: parsedBody.data.formato,
     proposito: parsedBody.data.proposito,
     claveIdempotencia: validacionClave.clave,
+    // I6-21 -- opcional; solicitudExportacionSchema ya valido la forma
+    // (dimensiones reconocidas, fechas calendario validas, desde<=hasta).
+    filtros: parsedBody.data.filtros,
   };
 
   // PR7 (Objetivo 4 -- encolado atomico): el job de generacion se encola

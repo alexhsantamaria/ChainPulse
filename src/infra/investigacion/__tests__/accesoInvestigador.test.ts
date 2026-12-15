@@ -237,6 +237,31 @@ describe("autorizarAccesoDatasetInvestigador", () => {
     expect(resultado.autorizado).toBe(true);
   });
 
+  // I6-21 -- filtros reales de exportacion, registrados en la bitacora.
+  it("I6-21. ACCION_SOLICITAR_EXPORTACION con filtrosExportacion los agrega a filtrosUsados.filtrosExportacion, sin pisar exito/motivo/numeroSolicitado", async () => {
+    const tx = crearTx({ datasetVersion: { id: "dv-1", numero: 7, estado: "PUBLICADO" } });
+
+    await autorizarAccesoDatasetInvestigador(tx, "inv-1", 7, ACCION_SOLICITAR_EXPORTACION, { pais: ["Peru"] });
+
+    expect(tx.bitacoraAccesoInvestigador.create).toHaveBeenCalledWith({
+      data: {
+        usuarioPlataformaId: "inv-1",
+        datasetVersionId: "dv-1",
+        accion: ACCION_SOLICITAR_EXPORTACION,
+        filtrosUsados: { exito: true, motivo: "AUTORIZADO", numeroSolicitado: 7, filtrosExportacion: { pais: ["Peru"] } },
+      },
+    });
+  });
+
+  it("I6-21. ACCION_CONSULTAR_DATASET nunca agrega filtrosExportacion (parametro no provisto) -- la forma de filtrosUsados no cambia para esta accion", async () => {
+    const tx = crearTx({ datasetVersion: { id: "dv-1", numero: 7, estado: "PUBLICADO" } });
+
+    await autorizarAccesoDatasetInvestigador(tx, "inv-1", 7, ACCION_CONSULTAR_DATASET);
+
+    const llamada = tx.bitacoraAccesoInvestigador.create.mock.calls[0]![0];
+    expect(llamada.data.filtrosUsados).not.toHaveProperty("filtrosExportacion");
+  });
+
   it("un findUnique que lanza (p.ej. numero con formato invalido a nivel de driver) se trata igual que 'no encontrado' -- nunca propaga la excepcion", async () => {
     const tx = {
       datasetVersion: { findUnique: vi.fn().mockRejectedValue(new Error("invalid input syntax")) },
