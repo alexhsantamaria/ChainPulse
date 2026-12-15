@@ -267,6 +267,17 @@ function FormularioDesbloqueo({
         />
         {TEXTO_CONSENTIMIENTO_INVESTIGACION}
       </label>
+      {/* RF24 (derechos ARCO / Ley 29733), PR-D: enlace al canal de
+          retiro/eliminacion junto a los checkboxes de consentimiento --
+          chainpulse/diseno-paquete-rf24-derechos-retiro-2026-10-21.md
+          Seccion 3.1 ("pagina publica... enlazada desde... ResultadoForm.tsx,
+          junto a los checkboxes de consentimiento"). */}
+      <Link
+        href={`/derechos/solicitar?evaluacionId=${evaluacionId}`}
+        className="text-xs text-slate-500 underline"
+      >
+        ¿Ya diste tu consentimiento y quieres retirarlo o eliminar tus datos? Hazlo aquí.
+      </Link>
       {error && (
         <p role="alert" className="text-sm text-red-600">
           {error}
