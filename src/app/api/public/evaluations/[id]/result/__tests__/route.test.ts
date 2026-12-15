@@ -14,10 +14,14 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 
 const findUniqueMock = vi.fn();
 const findFirstMock = vi.fn();
+// RF24/PR-C: consentimientoExpres.findFirst, usado por
+// verificarAccesoPublicoVigente (src/infra/public/accesoPublicoVigente.ts).
+const consentimientoFindFirstMock = vi.fn();
 vi.mock("@/infra/prisma/client", () => ({
   prisma: {
     evaluacionExpresV2: { findUnique: (...args: unknown[]) => findUniqueMock(...args) },
     respuesta: { findFirst: (...args: unknown[]) => findFirstMock(...args) },
+    consentimientoExpres: { findFirst: (...args: unknown[]) => consentimientoFindFirstMock(...args) },
   },
 }));
 
@@ -53,11 +57,15 @@ const HALLAZGOS = [
 beforeEach(() => {
   vi.clearAllMocks();
   findFirstMock.mockResolvedValue(null); // q1IndiceOpcion = null, no afecta el formateo
+  // RF24/PR-C: por defecto nunca hubo consentimiento -- la ausencia nunca
+  // se trata como retiro (Seccion 10), asi que las pruebas existentes
+  // (que no ejercitan RF24) siguen pasando sin tocarlas.
+  consentimientoFindFirstMock.mockResolvedValue(null);
 });
 
 describe("GET /result -- gate macro/detalle (I2-34)", () => {
   it("detalleDesbloqueado=false: la respuesta usa Macro, sin sourceQuestionIds ni ruleVersion en ningun hallazgo", async () => {
-    findUniqueMock.mockResolvedValue({ detalleDesbloqueado: false, hallazgos: HALLAZGOS });
+    findUniqueMock.mockResolvedValue({ accesoPublicoRevocadoEn: null, detalleDesbloqueado: false, hallazgos: HALLAZGOS });
     const { GET } = await import("../route");
     const respuesta = await GET(new Request("http://localhost/x"), { params: Promise.resolve({ id: "e1" }) });
     expect(respuesta.status).toBe(200);
@@ -72,7 +80,7 @@ describe("GET /result -- gate macro/detalle (I2-34)", () => {
   });
 
   it("detalleDesbloqueado=true, trazabilidad valida: 200, y TODOS los hallazgos (no solo el primero) exponen sourceQuestionIds y ruleVersion", async () => {
-    findUniqueMock.mockResolvedValue({ detalleDesbloqueado: true, hallazgos: HALLAZGOS });
+    findUniqueMock.mockResolvedValue({ accesoPublicoRevocadoEn: null, detalleDesbloqueado: true, hallazgos: HALLAZGOS });
     const { GET } = await import("../route");
     const respuesta = await GET(new Request("http://localhost/x"), { params: Promise.resolve({ id: "e1" }) });
     expect(respuesta.status).toBe(200);
@@ -122,7 +130,7 @@ describe("GET /result -- contrato de error HTTP ante TrazabilidadHallazgoInvalid
   }
 
   async function ejecutarYVerificarError(hallazgosConCorrupcion: unknown[]) {
-    findUniqueMock.mockResolvedValue({ detalleDesbloqueado: true, hallazgos: hallazgosConCorrupcion });
+    findUniqueMock.mockResolvedValue({ accesoPublicoRevocadoEn: null, detalleDesbloqueado: true, hallazgos: hallazgosConCorrupcion });
     const { GET } = await import("../route");
 
     // La promesa de GET ya NO rechaza -- resuelve con una NextResponse.
@@ -178,6 +186,7 @@ describe("GET /result -- contrato de error HTTP ante TrazabilidadHallazgoInvalid
 
   it("Macro con el mismo contexto danado (preguntaCodigos ausente) -> 200, Macro conserva EXACTAMENTE su contrato redactado (Macro no procesa trazabilidad)", async () => {
     findUniqueMock.mockResolvedValue({
+      accesoPublicoRevocadoEn: null,
       detalleDesbloqueado: false, // Macro: nunca lee contextoSnapshot/ruleVersion
       hallazgos: construirHallazgosConCorrupcionEnPosicion2({}, "" as unknown),
     });
@@ -195,5 +204,41 @@ describe("GET /result -- contrato de error HTTP ante TrazabilidadHallazgoInvalid
     }
     expect(captureExceptionMock).not.toHaveBeenCalled();
     expect(logErrorMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("GET /result -- RF24/PR-C: acceso revocado (Seccion 10)", () => {
+  it("accesoPublicoRevocadoEn poblado -> 410 ACCESO_REVOCADO, nunca llega a leer hallazgos.length ni formatear nada", async () => {
+    findUniqueMock.mockResolvedValue({
+      accesoPublicoRevocadoEn: new Date("2026-12-01T00:00:00Z"),
+      detalleDesbloqueado: true,
+      hallazgos: HALLAZGOS,
+    });
+    const { GET } = await import("../route");
+    const respuesta = await GET(new Request("http://localhost/x"), { params: Promise.resolve({ id: "e1" }) });
+    expect(respuesta.status).toBe(410);
+    const body = await respuesta.json();
+    expect(body).toEqual({ ok: false, error: "ACCESO_REVOCADO" });
+    // Nunca se consulta el vigente de DIAGNOSTICO -- accesoPublicoRevocadoEn
+    // poblado ya es suficiente, se comprueba primero.
+    expect(consentimientoFindFirstMock).not.toHaveBeenCalled();
+  });
+
+  it("accesoPublicoRevocadoEn null pero consentimiento vigente de DIAGNOSTICO aceptado=false -> 410 ACCESO_REVOCADO", async () => {
+    findUniqueMock.mockResolvedValue({ accesoPublicoRevocadoEn: null, detalleDesbloqueado: true, hallazgos: HALLAZGOS });
+    consentimientoFindFirstMock.mockResolvedValue({ aceptado: false });
+    const { GET } = await import("../route");
+    const respuesta = await GET(new Request("http://localhost/x"), { params: Promise.resolve({ id: "e1" }) });
+    expect(respuesta.status).toBe(410);
+    const body = await respuesta.json();
+    expect(body).toEqual({ ok: false, error: "ACCESO_REVOCADO" });
+  });
+
+  it("evaluacion inexistente -> 404 ANTES de cualquier chequeo de acceso revocado (nunca se consulta consentimientoExpres)", async () => {
+    findUniqueMock.mockResolvedValue(null);
+    const { GET } = await import("../route");
+    const respuesta = await GET(new Request("http://localhost/x"), { params: Promise.resolve({ id: "e1" }) });
+    expect(respuesta.status).toBe(404);
+    expect(consentimientoFindFirstMock).not.toHaveBeenCalled();
   });
 });

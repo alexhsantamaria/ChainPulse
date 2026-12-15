@@ -8,10 +8,14 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 const findUniqueMock = vi.fn();
 const findFirstMock = vi.fn();
 const transactionMock = vi.fn();
+// RF24/PR-C: consentimientoExpres.findFirst, usado por
+// verificarAccesoPublicoVigente (src/infra/public/accesoPublicoVigente.ts).
+const consentimientoFindFirstMock = vi.fn();
 vi.mock("@/infra/prisma/client", () => ({
   prisma: {
     evaluacionExpresV2: { findUnique: (...args: unknown[]) => findUniqueMock(...args) },
     respuesta: { findFirst: (...args: unknown[]) => findFirstMock(...args) },
+    consentimientoExpres: { findFirst: (...args: unknown[]) => consentimientoFindFirstMock(...args) },
     $transaction: (...args: unknown[]) => transactionMock(...args),
   },
 }));
@@ -71,11 +75,15 @@ function construirRequest(): Request {
 beforeEach(() => {
   vi.clearAllMocks();
   findFirstMock.mockResolvedValue(null);
+  // RF24/PR-C: por defecto nunca hubo consentimiento -- la ausencia nunca
+  // se trata como retiro (Seccion 10).
+  consentimientoFindFirstMock.mockResolvedValue(null);
 });
 
 describe("POST /complete -- I2-34: siempre Macro puro, aun con detalleDesbloqueado=true", () => {
   it("rama idempotente (ya completada, detalleDesbloqueado=true): respuesta Macro pura", async () => {
     findUniqueMock.mockResolvedValue({
+      accesoPublicoRevocadoEn: null,
       cuestionarioVersion: { preguntas: [] },
       respuestas: [],
       hallazgos: HALLAZGOS,
@@ -90,6 +98,7 @@ describe("POST /complete -- I2-34: siempre Macro puro, aun con detalleDesbloquea
 
   it("rama recien creada: respuesta Macro pura", async () => {
     findUniqueMock.mockResolvedValue({
+      accesoPublicoRevocadoEn: null,
       cuestionarioVersion: { preguntas: [] },
       respuestas: [],
       hallazgos: [],
@@ -105,5 +114,45 @@ describe("POST /complete -- I2-34: siempre Macro puro, aun con detalleDesbloquea
     const body = await respuesta.json();
     expect(body.yaCompletada).toBe(false);
     expectMacroPuro(body.hallazgos);
+  });
+});
+
+describe("POST /complete -- RF24/PR-C: acceso revocado (Seccion 10)", () => {
+  it("accesoPublicoRevocadoEn poblado -> 410 ACCESO_REVOCADO, incluso en la rama idempotente (nunca sirve hallazgos ya calculados)", async () => {
+    findUniqueMock.mockResolvedValue({
+      accesoPublicoRevocadoEn: new Date("2026-12-01T00:00:00Z"),
+      cuestionarioVersion: { preguntas: [] },
+      respuestas: [],
+      hallazgos: HALLAZGOS,
+      detalleDesbloqueado: true,
+    });
+    const { POST } = await import("../route");
+    const respuesta = await POST(construirRequest(), { params: Promise.resolve({ id: "e1" }) });
+    expect(respuesta.status).toBe(410);
+    const body = await respuesta.json();
+    expect(body).toEqual({ ok: false, error: "ACCESO_REVOCADO" });
+    expect(transactionMock).not.toHaveBeenCalled();
+  });
+
+  it("accesoPublicoRevocadoEn null pero consentimiento vigente de DIAGNOSTICO aceptado=false -> 410 ACCESO_REVOCADO", async () => {
+    findUniqueMock.mockResolvedValue({
+      accesoPublicoRevocadoEn: null,
+      cuestionarioVersion: { preguntas: [] },
+      respuestas: [],
+      hallazgos: HALLAZGOS,
+      detalleDesbloqueado: true,
+    });
+    consentimientoFindFirstMock.mockResolvedValue({ aceptado: false });
+    const { POST } = await import("../route");
+    const respuesta = await POST(construirRequest(), { params: Promise.resolve({ id: "e1" }) });
+    expect(respuesta.status).toBe(410);
+  });
+
+  it("evaluacion inexistente -> 404 ANTES de cualquier chequeo de acceso revocado", async () => {
+    findUniqueMock.mockResolvedValue(null);
+    const { POST } = await import("../route");
+    const respuesta = await POST(construirRequest(), { params: Promise.resolve({ id: "e1" }) });
+    expect(respuesta.status).toBe(404);
+    expect(consentimientoFindFirstMock).not.toHaveBeenCalled();
   });
 });
