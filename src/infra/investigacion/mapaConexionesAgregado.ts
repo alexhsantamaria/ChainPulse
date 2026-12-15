@@ -24,15 +24,14 @@
 //
 // El filtro de consentimiento vigente vive DENTRO de la funcion SQL (no
 // aqui): la funcion exige finalidad=INVESTIGACION Y que "textoVersion"
-// empiece con PREFIJO_TEXTO_VERSION_CONSENTIMIENTO_MAPA -- el consentimiento
-// de INVESTIGACION que ya existe en produccion (calibracion de algoritmos,
-// ver requirements.md) usa un texto legal mas angosto y NUNCA debe
-// habilitar este uso mas amplio. Mientras la pantalla de consentimiento de
-// cuenta completa para este proposito no exista (deferida por Alex,
-// 2026-12-15), la funcion SQL devuelve siempre cero filas -- correcto y
-// "fallar cerrado", no un bug. Cuando esa pantalla se construya, DEBE usar
-// exactamente este prefijo (importado de aqui, nunca repetido a mano) al
-// guardar su propio ConsentimientoCuenta.textoVersion.
+// empiece con PREFIJO_TEXTO_VERSION_CONSENTIMIENTO_CUENTA_COMPLETA (ver
+// consentimientoCuentaCompleta.ts -- consentimiento COMPARTIDO con I6-16,
+// decision de Alex 2026-12-15) -- el consentimiento de INVESTIGACION que
+// ya existe en produccion (calibracion de algoritmos, ver requirements.md)
+// usa un texto legal mas angosto y NUNCA debe habilitar este uso mas
+// amplio. Mientras la pantalla de consentimiento de cuenta completa para
+// este proposito no exista (deferida por Alex, 2026-12-15), la funcion SQL
+// devuelve siempre cero filas -- correcto y "fallar cerrado", no un bug.
 import {
   calcularPrevalenciaMapaConexiones,
   type RegistroConexionMapa,
@@ -42,18 +41,10 @@ import {
 import type { ResultadoEvaluacionSegmento } from "../../domain/investigacion/anonimizacion";
 import { UMBRAL_K_ANONIMATO_DEFAULT } from "../../domain/investigacion/anonimizacion";
 import { calcularOrgAnonimaIdCuentaCompleta } from "./orgAnonimaId";
+import { PREFIJO_TEXTO_VERSION_CONSENTIMIENTO_CUENTA_COMPLETA } from "./consentimientoCuentaCompleta";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mismo criterio que TxInvestigacion en construccionDataset.ts/agregadosOperativos.ts: engineType="client" (ADR-0003) tipa PrismaClient/Tx como any en este entorno.
 export type TxInvestigacion = any;
-
-/** Prefijo reservado de ConsentimientoCuenta.textoVersion para el
- * consentimiento AMPLIO de investigacion agregada (Incremento 6) --
- * nunca el mismo texto que el consentimiento de "calibracion de
- * algoritmos" ya en produccion bajo la misma finalidad=INVESTIGACION.
- * Unica fuente de verdad: la futura pantalla de consentimiento de cuenta
- * completa debe importar esta misma constante al guardar su
- * textoVersion, nunca repetir el literal. */
-export const PREFIJO_TEXTO_VERSION_CONSENTIMIENTO_MAPA = "incremento6-mapa-";
 
 interface FilaParMapa {
   readonly empresaId: string;
@@ -71,7 +62,7 @@ interface FilaParMapa {
  */
 async function obtenerFilasParMapa(tx: TxInvestigacion): Promise<FilaParMapa[]> {
   return tx.$queryRaw`
-    SELECT * FROM public.obtener_pares_mapa_para_investigacion(${PREFIJO_TEXTO_VERSION_CONSENTIMIENTO_MAPA})
+    SELECT * FROM public.obtener_pares_mapa_para_investigacion(${PREFIJO_TEXTO_VERSION_CONSENTIMIENTO_CUENTA_COMPLETA})
   `;
 }
 
