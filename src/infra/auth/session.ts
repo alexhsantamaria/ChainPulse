@@ -32,6 +32,14 @@ export interface SesionValida {
   nombre: string | null | undefined;
   rol: "ADMINISTRADOR" | "RESPONSABLE";
   eslabonId: string | null | undefined;
+  // RF24/PR-D (chainpulse/diseno-v5-final-consolidado-paquete-rf24-
+  // derechos-retiro-2026-10-21.md Seccion 11): requireAdminConMfa() lo
+  // necesita para la tercera comprobacion explicita que esa ruta exige
+  // (sesion + rol ADMINISTRADOR + MFA, las tres por separado). No es un
+  // campo requerido para requireSession()/requireAdmin() -- su ausencia
+  // (JWT viejo, fixture de prueba) nunca invalida esas dos, solo se
+  // propaga tal cual (default false, fail-closed) para quien la use.
+  mfaHabilitado: boolean;
 }
 
 export type ResultadoSesion = { sesion: SesionValida } | { respuesta: NextResponse };
@@ -46,6 +54,7 @@ function aSesionValida(user: {
   name?: string | null;
   rol?: string;
   eslabonId?: string | null;
+  mfaHabilitado?: boolean;
 }): SesionValida | null {
   if (!user.id || !user.empresaId || !user.email || !user.rol) return null;
   if (user.rol !== "ADMINISTRADOR" && user.rol !== "RESPONSABLE") return null;
@@ -56,6 +65,8 @@ function aSesionValida(user: {
     nombre: user.name,
     rol: user.rol,
     eslabonId: user.eslabonId,
+    // Passthrough, no gate: ver comentario de SesionValida.mfaHabilitado.
+    mfaHabilitado: user.mfaHabilitado ?? false,
   };
 }
 
@@ -83,6 +94,26 @@ export async function requireAdmin(): Promise<ResultadoSesion> {
   const resultado = await requireSession();
   if ("respuesta" in resultado) return resultado;
   if (resultado.sesion.rol !== "ADMINISTRADOR") return { respuesta: NO_AUTORIZADO() };
+  return resultado;
+}
+
+/**
+ * Exige sesion valida Y rol ADMINISTRADOR Y MFA habilitado -- las tres
+ * comprobaciones explicitas que RF24/PR-D exige para
+ * src/app/api/admin/derechos/procesar-manual/route.ts (chainpulse/
+ * diseno-v5-final-consolidado-paquete-rf24-derechos-retiro-2026-10-21.md
+ * Seccion 11): "middleware.ts no cubre /api/admin/..., asi que depende
+ * enteramente de su propia verificacion". Centralizado aca (mismo
+ * criterio R5-12 que requireAdmin()) en vez de repetido a mano en la
+ * ruta, pero la ruta lo invoca explicitamente -- nunca por herencia del
+ * middleware. Mismo 403 NO_AUTORIZADO que el rechazo por rol: ninguna
+ * de las dos causas necesita distinguirse para un ADMINISTRADOR ya
+ * autenticado (no es un contexto de anti-enumeracion publica).
+ */
+export async function requireAdminConMfa(): Promise<ResultadoSesion> {
+  const resultado = await requireAdmin();
+  if ("respuesta" in resultado) return resultado;
+  if (!resultado.sesion.mfaHabilitado) return { respuesta: NO_AUTORIZADO() };
   return resultado;
 }
 

@@ -45,3 +45,18 @@ export const LIMITE_CONFIRMAR_DERECHOS_ORIGEN = leerEnteroEntorno("RF24_LIMITE_C
 export function obtenerVersionClaveActivaRf24(): number {
   return leerEnteroEntorno("RF24_TOKEN_KEY_VERSION_ACTIVA", 1);
 }
+
+/**
+ * Gate adicional explicito del canal SOLICITUD_SOPORTE (PR-D, v5 Seccion
+ * 14): "no se habilita en produccion hasta que exista, por escrito y
+ * aprobado por Alex, el procedimiento operativo de verificacion de
+ * identidad del solicitante". Por defecto DESHABILITADO (fail-closed) --
+ * se activa unicamente con RF24_CANAL_SOPORTE_HABILITADO="true" una vez
+ * ese procedimiento exista y Alex decida activarlo. La ruta
+ * /api/admin/derechos/procesar-manual (unico lugar que llama esto) nunca
+ * asume que pasar las comprobaciones de sesion+rol+MFA es suficiente
+ * para operar el canal -- este gate es independiente y adicional.
+ */
+export function canalSoporteHabilitado(): boolean {
+  return process.env.RF24_CANAL_SOPORTE_HABILITADO === "true";
+}
