@@ -91,6 +91,17 @@ describe("POST /api/follow-ups", () => {
     expect(respuesta.status).toBe(400);
   });
 
+  it("(I6-19) veredicto fuera del catalogo -- 400, nunca llega a la capa de infra", async () => {
+    const { POST } = await import("../route");
+
+    const respuesta = await POST(
+      construirRequest(JSON.stringify({ preguntaSugeridaId: "preg-1", nota: "x", veredicto: "TAL_VEZ" })),
+    );
+
+    expect(respuesta.status).toBe(400);
+    expect(registrarSeguimientoMock).not.toHaveBeenCalled();
+  });
+
   it("payload excesivo -- 413", async () => {
     const { POST } = await import("../route");
 
@@ -107,6 +118,7 @@ describe("POST /api/follow-ups", () => {
         preguntaSugeridaId: "preg-1",
         estadoAnterior: null,
         estadoNuevo: null,
+        veredicto: null,
         createdAt: new Date("2026-12-06T00:00:00.000Z"),
       },
     });
@@ -118,8 +130,35 @@ describe("POST /api/follow-ups", () => {
     expect(respuesta.status).toBe(201);
     expect(cuerpo.seguimiento).not.toHaveProperty("investigadorId");
     expect(Object.keys(cuerpo.seguimiento).sort()).toEqual(
-      ["createdAt", "estadoAnterior", "estadoNuevo", "id", "preguntaSugeridaId"].sort(),
+      ["createdAt", "estadoAnterior", "estadoNuevo", "id", "preguntaSugeridaId", "veredicto"].sort(),
     );
+  });
+
+  it("(I6-19) veredicto valido -- se pasa a la capa de infra y vuelve en la respuesta", async () => {
+    registrarSeguimientoMock.mockResolvedValue({
+      ok: true,
+      seguimiento: {
+        id: "seg-1",
+        preguntaSugeridaId: "preg-1",
+        estadoAnterior: null,
+        estadoNuevo: null,
+        veredicto: "CONFIRMA",
+        createdAt: new Date("2026-12-15T00:00:00.000Z"),
+      },
+    });
+    const { POST } = await import("../route");
+
+    const respuesta = await POST(
+      construirRequest(JSON.stringify({ preguntaSugeridaId: "preg-1", nota: "La evaluacion lo confirma.", veredicto: "CONFIRMA" })),
+    );
+    const cuerpo = await respuesta.json();
+
+    expect(respuesta.status).toBe(201);
+    expect(registrarSeguimientoMock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ veredicto: "CONFIRMA" }),
+    );
+    expect(cuerpo.seguimiento.veredicto).toBe("CONFIRMA");
   });
 
   it("5. pregunta inexistente -- 404 generico propagado desde la capa de infra", async () => {

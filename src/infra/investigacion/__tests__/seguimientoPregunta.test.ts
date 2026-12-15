@@ -20,6 +20,7 @@ function crearTx(opciones: {
     preguntaSugeridaId: opciones.pregunta?.id ?? "preg-1",
     estadoAnterior: null,
     estadoNuevo: null,
+    veredicto: null,
     createdAt: new Date("2026-12-06T00:00:00.000Z"),
   };
   return {
@@ -141,7 +142,61 @@ describe("registrarSeguimientoPreguntaSugerida", () => {
 
     const llamada = tx.seguimientoPreguntaSugerida.create.mock.calls[0]![0] as { data: Record<string, unknown> };
     expect(Object.keys(llamada.data).sort()).toEqual(
-      ["estadoAnterior", "estadoNuevo", "investigadorId", "nota", "preguntaSugeridaId"].sort(),
+      ["estadoAnterior", "estadoNuevo", "investigadorId", "nota", "preguntaSugeridaId", "veredicto"].sort(),
+    );
+    // Sin veredicto pedido, se persiste null explicito -- nunca undefined
+    // (mismo criterio que estadoAnterior/estadoNuevo).
+    expect(llamada.data.veredicto).toBeNull();
+  });
+
+  it("10. (I6-19) veredicto SIN transicion de estado -- eje independiente, nunca pasa por updateMany ni por la validacion de 'mismo estado'", async () => {
+    const tx = crearTx({ pregunta: { id: "preg-1", estado: "APROBADA" } });
+
+    const resultado = await registrarSeguimientoPreguntaSugerida(tx, {
+      investigadorId: "inv-1",
+      preguntaSugeridaId: "preg-1",
+      nota: "La evaluacion de diciembre confirma el riesgo que origino esta sugerencia.",
+      veredicto: "CONFIRMA",
+    });
+
+    expect(resultado.ok).toBe(true);
+    expect(tx.preguntaSugerida.updateMany).not.toHaveBeenCalled();
+    expect(tx.seguimientoPreguntaSugerida.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ estadoAnterior: null, estadoNuevo: null, veredicto: "CONFIRMA" }),
+      }),
+    );
+  });
+
+  it("11. (I6-19) veredicto CONTRADICE combinado con una transicion real de estado en la misma nota", async () => {
+    const tx = crearTx({
+      pregunta: { id: "preg-1", estado: "EN_PRUEBA" },
+      seguimientoCreado: {
+        id: "seg-1",
+        preguntaSugeridaId: "preg-1",
+        estadoAnterior: "EN_PRUEBA",
+        estadoNuevo: "RECHAZADA",
+        veredicto: "CONTRADICE",
+        createdAt: new Date("2026-12-15T00:00:00.000Z"),
+      },
+    });
+
+    const resultado = await registrarSeguimientoPreguntaSugerida(tx, {
+      investigadorId: "inv-1",
+      preguntaSugeridaId: "preg-1",
+      nota: "La muestra en prueba contradice la hipotesis -- se rechaza.",
+      estadoNuevo: "RECHAZADA",
+      veredicto: "CONTRADICE",
+    });
+
+    expect(resultado).toMatchObject({
+      ok: true,
+      seguimiento: { estadoAnterior: "EN_PRUEBA", estadoNuevo: "RECHAZADA", veredicto: "CONTRADICE" },
+    });
+    expect(tx.seguimientoPreguntaSugerida.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ estadoNuevo: "RECHAZADA", veredicto: "CONTRADICE" }),
+      }),
     );
   });
 

@@ -2443,6 +2443,14 @@ model SeguimientoPreguntaSugerida {
   estadoAnterior EstadoPreguntaSugerida?
   estadoNuevo    EstadoPreguntaSugerida?
 
+  // I6-19 (2026-12-15): eje DISTINTO del estado del flujo de curaduria de
+  // arriba -- confirma/contradice si la evaluacion posterior sostuvo o no
+  // la hipotesis que origino la sugerencia. Nullable: una nota de
+  // seguimiento puede no llevar veredicto (p.ej. una nota de codificacion
+  // cualitativa intermedia), igual que estadoAnterior/estadoNuevo ya son
+  // nullable para una nota que no pide transicion.
+  veredicto VeredictoSeguimientoPregunta?
+
   nota String
 
   createdAt DateTime @default(now())
@@ -2450,6 +2458,12 @@ model SeguimientoPreguntaSugerida {
   @@index([preguntaSugeridaId])
   @@index([investigadorId])
   @@map("seguimientos_pregunta_sugerida")
+}
+
+// I6-19: ver comentario de SeguimientoPreguntaSugerida.veredicto arriba.
+enum VeredictoSeguimientoPregunta {
+  CONFIRMA
+  CONTRADICE
 }
 
 // Incremento 6 (Investigacion), PR5b -- modelo PERSISTENTE e IDEMPOTENTE
