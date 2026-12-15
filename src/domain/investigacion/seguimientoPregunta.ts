@@ -31,6 +31,18 @@ export const ESTADOS_PREGUNTA_SUGERIDA = [
 
 export type EstadoPreguntaSugerida = (typeof ESTADOS_PREGUNTA_SUGERIDA)[number];
 
+// I6-19 (2026-12-15, matriz v12 S14.2 "Confirmacion o contradiccion
+// posterior"): eje DISTINTO del estado de curaduria de arriba -- un
+// seguimiento puede marcar que la evaluacion posterior confirmo o
+// contradijo la hipotesis que origino la sugerencia, independientemente
+// de si tambien pide (o no) una transicion de estadoNuevo. Decision de
+// producto (consultada con Alex): campo nuevo opcional, nunca una
+// maquina de estados restrictiva sobre PreguntaSugerida.estado -- mismo
+// criterio ya citado mas abajo para ESTADOS_PREGUNTA_SUGERIDA.
+export const VEREDICTOS_SEGUIMIENTO_PREGUNTA = ["CONFIRMA", "CONTRADICE"] as const;
+
+export type VeredictoSeguimientoPregunta = (typeof VEREDICTOS_SEGUIMIENTO_PREGUNTA)[number];
+
 // Zod ESTRICTO (a diferencia de crearSugerenciaPreguntaSchema y de
 // solicitudExportacionSchema, que usan z.object() plano y silenciosamente
 // descartan claves desconocidas): Alex pide explicitamente "rechazar
@@ -42,6 +54,7 @@ export const crearSeguimientoPreguntaSchema = z
     preguntaSugeridaId: z.string().trim().min(1).max(64),
     nota: z.string().trim().min(1).max(2000),
     estadoNuevo: z.enum(ESTADOS_PREGUNTA_SUGERIDA).optional(),
+    veredicto: z.enum(VEREDICTOS_SEGUIMIENTO_PREGUNTA).optional(),
   })
   .strict();
 
