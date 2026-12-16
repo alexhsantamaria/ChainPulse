@@ -17,6 +17,7 @@ import {
   TEXTO_CONSENTIMIENTO_DIAGNOSTICO,
   TEXTO_CONSENTIMIENTO_INVESTIGACION,
 } from "@/infra/public/textoConsentimiento";
+import { textoConEnlacePrivacidad } from "@/lib/texto/enlacePrivacidad";
 import type { HallazgoDetalle, HallazgoMacro } from "@/lib/evaluacionExpres/tipos";
 import {
   banderaPais,
@@ -256,7 +257,7 @@ function FormularioDesbloqueo({
           onChange={(e) => setAceptaDiagnostico(e.target.checked)}
           className="mt-0.5"
         />
-        {TEXTO_CONSENTIMIENTO_DIAGNOSTICO}
+        {textoConEnlacePrivacidad(TEXTO_CONSENTIMIENTO_DIAGNOSTICO)}
       </label>
       <label className="flex items-start gap-2 text-xs text-slate-600">
         <input
