@@ -738,6 +738,9 @@ model UsuarioPlataforma {
   bitacorasAccesoInvestigador  BitacoraAccesoInvestigador[]
   seguimientosPreguntaSugerida       SeguimientoPreguntaSugerida[]
   solicitudesExportacionInvestigador SolicitudExportacionInvestigador[]
+  citasCualitativasCuradas            CitaCualitativa[]
+  codigosCualitativosCreados          CodigoCualitativo[]
+  asignacionesCodigoCita              AsignacionCodigoCita[]
 
   @@map("usuarios_plataforma")
 }
@@ -2312,6 +2315,7 @@ model DatasetVersion {
   contribuciones         DatasetContribution[]
   bitacorasAcceso        BitacoraAccesoInvestigador[]
   solicitudesExportacion SolicitudExportacionInvestigador[]
+  citasCualitativas      CitaCualitativa[]
 
   @@map("dataset_versiones")
 }
@@ -2579,4 +2583,137 @@ model SolicitudExportacionInvestigador {
   @@index([usuarioPlataformaId])
   @@index([estado])
   @@map("solicitudes_exportacion_investigador")
+}
+
+// Incremento 6 (Investigacion) -- I6-24/I6-25, "codificacion cualitativa con
+// sugerencias de IA" + "notas, casos negativos y citas anonimizadas"
+// (chainpulse/diseno-i6-24-i6-25-citas-cualitativas-2026-12-16.md, en el
+// Proyecto). SOLO schema en este PR (capa 1 del plan de construccion por
+// capas del diseno) -- sin dominio, sin infra, sin UI todavia.
+//
+// Decisiones de Alex (AskUserQuestion, 2026-12-16): fuente = pregunta
+// abierta nueva en la evaluacion (Q8, PreguntaVersion.esNoPuntuable=true,
+// creada mas adelante via la UI de curaduria RF20 ya existente -- CERO
+// cambio de codigo necesario para eso, confirmado por
+// src/app/api/plataforma/rf20/versiones/[versionId]/preguntas/schema.ts,
+// que ya acepta esNoPuntuable/dimension/opciones libremente); anonimizacion
+// = redaccion automatica + revision humana OBLIGATORIA del curador antes
+// de publicar; taxonomia = abierta (el investigador crea codigos sobre la
+// marcha); motor de sugerencia = deterministico por similitud de texto,
+// SIN LLM (mismo principio que "la IA explica, el motor calcula" de
+// src/engine/v2/constantes.ts -- no hay ninguna dependencia de IA/LLM
+// instalada en el proyecto, y esto lo mantiene asi).
+//
+// El texto ORIGINAL sin redactar NUNCA se persiste en ningun modelo de
+// este bloque -- solo existe transitoriamente en el job de construccion
+// (infra, PR futuro), antes de redactar. Lo unico que se guarda aqui es
+// el resultado ya redactado, en PENDIENTE_REVISION, invisible para
+// cualquiera que no sea el curador hasta su aprobacion explicita -- mismo
+// principio "fallar cerrado" que anonimizacion.ts.
+//
+// Riesgo de reidentificacion de una cita individual (n=1, documentado en
+// el diseno): el k-anonimato (umbral 20 orgs) protege AGREGADOS, no una
+// cita de una sola organizacion. Por eso dimensionSegmento/valorSegmento
+// es UN SOLO par clave-valor opcional (nunca una combinacion de varias
+// dimensiones a la vez, a diferencia de DatasetContribution que si
+// combina las 7) -- estructuralmente imposible poblar dos dimensiones a
+// la vez, no solo una convencion de aplicacion. El curador decide, caso
+// por caso, si adjuntar alguna dimension o ninguna (por defecto, ninguna).
+model CitaCualitativa {
+  id               String         @id @default(cuid())
+  datasetVersionId String
+  datasetVersion   DatasetVersion @relation(fields: [datasetVersionId], references: [id], onDelete: Restrict)
+
+  textoRedactado String
+
+  // Catalogo cerrado en dominio ("pais" | "sector" | "tecnologia" |
+  // "periodo"), reforzado tambien en la migracion SQL (CHECK) -- mismo
+  // criterio de "fallar cerrado" que el resto de Investigacion. Ambas
+  // columnas nulas juntas, o ambas pobladas juntas -- nunca una sola.
+  dimensionSegmento String?
+  valorSegmento     String?
+
+  estado EstadoCitaCualitativa @default(PENDIENTE_REVISION)
+
+  // Nullable: null mientras esta PENDIENTE_REVISION. Se completan juntos
+  // al transicionar a PUBLICADA o RECHAZADA (CHECK en la migracion) --
+  // nunca se publica una cita sin que un curador identificado la haya
+  // revisado explicitamente.
+  curadorId  String?
+  curador    UsuarioPlataforma? @relation(fields: [curadorId], references: [id])
+  revisadaEn DateTime?
+
+  createdAt DateTime @default(now())
+
+  asignaciones AsignacionCodigoCita[]
+
+  @@index([datasetVersionId])
+  @@index([estado])
+  @@index([curadorId])
+  @@map("citas_cualitativas")
+}
+
+enum EstadoCitaCualitativa {
+  PENDIENTE_REVISION
+  PUBLICADA
+  RECHAZADA
+}
+
+// Taxonomia ABIERTA (decision de Alex): el investigador crea codigos
+// sobre la marcha, no hay lista cerrada de antemano. etiqueta es texto
+// libre pero SIN PII -- es una categoria analitica ("retraso por
+// aduanas", "falta de visibilidad"), nunca una cita ni un dato
+// identificable. @@unique([etiqueta]) evita que dos investigadores creen
+// el mismo codigo dos veces por error de tipeo distinto -- la
+// normalizacion exacta (trim/lowercase) queda para el PR de dominio.
+model CodigoCualitativo {
+  id       String @id @default(cuid())
+  etiqueta String
+
+  creadoPorId String
+  creadoPor   UsuarioPlataforma @relation(fields: [creadoPorId], references: [id], onDelete: Restrict)
+
+  ruleVersion String @default("investigacion-citas-cualitativas-v1")
+
+  createdAt DateTime @default(now())
+
+  asignaciones AsignacionCodigoCita[]
+
+  @@unique([etiqueta])
+  @@index([creadoPorId])
+  @@map("codigos_cualitativos")
+}
+
+// Asignacion cita<->codigo. origen preserva si la sugerencia del motor
+// deterministico acerto o no (SUGERENCIA_ACEPTADA vs. SUGERENCIA_EDITADA
+// vs. MANUAL) -- dato util para medir la calidad del sugeridor mas
+// adelante, sin necesidad de ningun log aparte. @@unique([citaId,
+// codigoId]) evita asignar el mismo codigo dos veces a la misma cita.
+model AsignacionCodigoCita {
+  id String @id @default(cuid())
+
+  citaId String
+  cita   CitaCualitativa @relation(fields: [citaId], references: [id], onDelete: Cascade)
+
+  codigoId String
+  codigo   CodigoCualitativo @relation(fields: [codigoId], references: [id], onDelete: Restrict)
+
+  investigadorId String
+  investigador   UsuarioPlataforma @relation(fields: [investigadorId], references: [id], onDelete: Restrict)
+
+  origen OrigenAsignacionCodigo
+
+  createdAt DateTime @default(now())
+
+  @@unique([citaId, codigoId])
+  @@index([citaId])
+  @@index([codigoId])
+  @@index([investigadorId])
+  @@map("asignaciones_codigo_cita")
+}
+
+enum OrigenAsignacionCodigo {
+  SUGERENCIA_ACEPTADA
+  SUGERENCIA_EDITADA
+  MANUAL
 }
