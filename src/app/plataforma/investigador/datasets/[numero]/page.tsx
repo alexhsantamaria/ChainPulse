@@ -19,6 +19,7 @@ import {
   FalloRegistroAuditoriaError,
 } from "@/infra/investigacion/accesoInvestigador";
 import SolicitarExportacionForm from "./SolicitarExportacionForm";
+import CompararPorGrupoPanel from "./CompararPorGrupoPanel";
 
 const numeroParamSchema = z.coerce.number().int().positive();
 
@@ -82,6 +83,8 @@ export default async function DetalleDatasetInvestigadorPage({
             </div>
           </dl>
         </div>
+
+        <CompararPorGrupoPanel numeroDataset={datasetVersion.numero} />
 
         <SolicitarExportacionForm numeroDataset={datasetVersion.numero} />
       </section>
