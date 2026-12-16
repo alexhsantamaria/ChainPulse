@@ -36,25 +36,33 @@ export type FormatoExportacion = (typeof FORMATOS_EXPORTACION_SOPORTADOS)[number
 // generalizar/suprimir una celda (eso sigue siendo exclusivo de
 // exportacionDataset.ts, sin cambios).
 //
-// CORRECCION A LA AUDITORIA DE HOY (2026-12-15): el texto original de
-// I6-21 nombra 6 dimensiones ("pais/sector/tamano/rol/tecnologia/
-// periodo") y afirma "sin migracion nueva". Verificado contra el schema
-// real antes de escribir este archivo: "tecnologia" no existe en
-// DatasetContribution ni en ningun otro lado del codigo -- no hay ningun
-// campo que capture eso hoy, asi que NO se implementa (no se inventa un
-// campo nuevo sin autorizacion de schema explicita para esto). Las 5
-// dimensiones reales SI existen (pais NOT NULL; sector/subsector/
-// rangoTamano/rolParticipante nullable) mas un rango de periodo sobre
-// DatasetContribution.createdAt (si existe, aunque la auditoria no lo
-// nombraba como columna). Y "sin migracion nueva" tampoco es correcto:
-// el job que arma el archivo corre ASINCRONO (pg-boss, potencialmente
-// mucho despues del POST original, ver generacionExportacion.ts) -- los
-// filtros tienen que persistir en alguna columna para que ese job, horas
-// despues, sepa que filtrar. Decision explicita de Alex (2026-12-15):
-// agregar una columna nueva (SolicitudExportacionInvestigador.filtros,
-// Json? nullable, aditiva) en vez de reutilizar
-// BitacoraAccesoInvestigador.filtrosUsados (que es auditoria append-only,
-// no almacenamiento operativo) -- ver la migracion de PR-I6-21.
+// CORRECCION A LA AUDITORIA DEL 2026-12-15 (vigente al escribir este
+// archivo por primera vez): el texto original de I6-21 nombra 6
+// dimensiones ("pais/sector/tamano/rol/tecnologia/periodo") y afirma
+// "sin migracion nueva". Verificado contra el schema real en ese momento:
+// "tecnologia" no existia en DatasetContribution ni en ningun otro lado
+// del codigo, asi que se dejo deliberadamente fuera (no se inventa un
+// campo nuevo sin autorizacion de schema explicita). Y "sin migracion
+// nueva" tampoco era correcto: el job que arma el archivo corre ASINCRONO
+// (pg-boss, potencialmente mucho despues del POST original, ver
+// generacionExportacion.ts) -- los filtros tienen que persistir en alguna
+// columna para que ese job, horas despues, sepa que filtrar. Decision
+// explicita de Alex (2026-12-15): agregar una columna nueva
+// (SolicitudExportacionInvestigador.filtros, Json? nullable, aditiva) en
+// vez de reutilizar BitacoraAccesoInvestigador.filtrosUsados (que es
+// auditoria append-only, no almacenamiento operativo) -- ver la
+// migracion de PR-I6-21.
+//
+// FOLLOW-UP (2026-12-16): horas despues de lo anterior, ese mismo dia,
+// una reconciliacion de ramas separada agrego las columnas reales
+// `tecnologia` (codigo cerrado de PreguntaVersion.codigo="Q5-fuente",
+// ver DatasetContribution en schema.prisma) y `periodo` (bucket
+// trimestral fijo "AAAA-Tn", ej. "2026-T4") a DatasetContribution para
+// I6-14/I6-23 (ver chainpulse/reconciliacion-i6-04-i6-21-filtros-
+// tecnologia-real-2026-12-15.md y src/domain/investigacion/
+// comparacionGrupos.ts). Este archivo quedo desactualizado respecto a
+// esa migracion hasta este follow-up: ambas se agregan ahora como
+// dimension de filtro mas, mismo patron `{in:[...]}` que las otras 5.
 //
 // Periodo = rango de dias CALENDARIO en UTC sobre
 // DatasetContribution.createdAt ("desde" 00:00:00.000Z inclusive,
@@ -66,7 +74,23 @@ export type FormatoExportacion = (typeof FORMATOS_EXPORTACION_SOPORTADOS)[number
 // negocio de una empresa con zona horaria propia. UTC fijo, sin
 // ambiguedad, documentado aqui para que una futura sesion no intente
 // "arreglarlo" copiando ese otro patron sin necesidad.
-export const DIMENSIONES_FILTRO_EXPORTACION = ["pais", "sector", "subsector", "rangoTamano", "rolParticipante"] as const;
+//
+// OJO -- nombre que puede confundir: lo de arriba es "desde"/"hasta"
+// (rango de FECHAS sobre createdAt), un concepto distinto de la
+// dimension `periodo` agregada abajo (DatasetContribution.periodo,
+// bucket TRIMESTRAL fijo tipo "2026-T4" -- categorica, `{in:[...]}`,
+// nunca un rango, igual que pais/sector/etc.). Un investigador puede
+// combinar los dos (p.ej. periodo=["2026-T4"] Y desde/hasta acotando
+// todavia mas); no son alternativas entre si.
+export const DIMENSIONES_FILTRO_EXPORTACION = [
+  "pais",
+  "sector",
+  "subsector",
+  "rangoTamano",
+  "rolParticipante",
+  "tecnologia",
+  "periodo",
+] as const;
 export type DimensionFiltroExportacion = (typeof DIMENSIONES_FILTRO_EXPORTACION)[number];
 
 const FILTRO_MAX_VALORES_POR_DIMENSION = 10;
@@ -94,11 +118,12 @@ function listaFiltroSchema() {
   return z.array(z.string().trim().min(1).max(FILTRO_LONGITUD_MAX_VALOR)).min(1).max(FILTRO_MAX_VALORES_POR_DIMENSION);
 }
 
-// .strict(): un nombre de dimension no reconocido (p.ej. "tecnologia",
-// la 6a dimension que la auditoria nombra pero que no existe en el
-// schema -- ver el comentario de cabecera de este bloque) debe rechazarse
-// EXPLICITAMENTE con 400, nunca ignorarse en silencio como si el
-// investigador hubiera filtrado por algo que en realidad nunca se aplico.
+// .strict(): un nombre de dimension no reconocido (un typo, o una
+// dimension que todavia no exista en el schema -- ver el historial de
+// cabecera de este bloque, el mismo caso que vivio "tecnologia" hasta el
+// follow-up del 2026-12-16) debe rechazarse EXPLICITAMENTE con 400,
+// nunca ignorarse en silencio como si el investigador hubiera filtrado
+// por algo que en realidad nunca se aplico.
 const filtrosExportacionObjetoSchema = z
   .object({
     pais: listaFiltroSchema().optional(),
@@ -106,6 +131,12 @@ const filtrosExportacionObjetoSchema = z
     subsector: listaFiltroSchema().optional(),
     rangoTamano: listaFiltroSchema().optional(),
     rolParticipante: listaFiltroSchema().optional(),
+    // Agregadas en el follow-up del 2026-12-16 (ver historial de
+    // cabecera): DatasetContribution.tecnologia/periodo ya existian en
+    // el schema para I6-14/I6-23, pero esta solicitud de exportacion
+    // (I6-21) todavia no las aceptaba como filtro.
+    tecnologia: listaFiltroSchema().optional(),
+    periodo: listaFiltroSchema().optional(),
     desde: fechaCalendarioSchema.optional(),
     hasta: fechaCalendarioSchema.optional(),
   })

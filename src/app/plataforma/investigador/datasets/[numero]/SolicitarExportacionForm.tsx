@@ -24,10 +24,11 @@ import {
 
 const FORMATOS = ["CSV", "JSON"] as const;
 
-// I6-21 -- las 5 dimensiones REALES de DatasetContribution (ver el
-// comentario de cabecera en src/domain/investigacion/
-// solicitudExportacion.ts sobre por que "tecnologia" no esta aqui: no
-// existe ese campo en ningun lado del esquema). Cada una se edita como
+// I6-21 -- las 7 dimensiones REALES de DatasetContribution que
+// DIMENSIONES_FILTRO_EXPORTACION acepta hoy (src/domain/investigacion/
+// solicitudExportacion.ts) -- tecnologia/periodo se agregaron en el
+// follow-up del 2026-12-16, cuando dejaron de ser un hueco del schema
+// (ver el historial de cabecera de ese archivo). Cada una se edita como
 // texto separado por comas (UX minimalista -- nunca un multi-select con
 // un catalogo cerrado, porque estos valores son texto libre en origen,
 // sin catalogo que ofrecer).
@@ -37,6 +38,8 @@ const CAMPOS_FILTRO_TEXTO = [
   { clave: "subsector", etiqueta: "Subsector" },
   { clave: "rangoTamano", etiqueta: "Rango de tamaño" },
   { clave: "rolParticipante", etiqueta: "Rol del participante" },
+  { clave: "tecnologia", etiqueta: "Tecnología" },
+  { clave: "periodo", etiqueta: "Periodo" },
 ] as const;
 
 function generarClaveIdempotencia(): string {

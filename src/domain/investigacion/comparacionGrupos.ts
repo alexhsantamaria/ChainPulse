@@ -39,13 +39,15 @@ import {
 
 export const COMPARACION_GRUPOS_RULE_VERSION = "investigacion-comparacion-grupos-v1" as const;
 
-// Mismo catalogo de 6 dimensiones que FiltrosExportacionInvestigador
-// (solicitudExportacion.ts) -- repetido aqui como arreglo de string
-// (dominio puro, sin depender de ese modulo) porque las dos listas
-// evolucionan por razones distintas: una es "que puede filtrar una
-// solicitud de exportacion", la otra es "por que dimension puede
-// comparar el investigador en pantalla". Hoy coinciden exactamente;
-// nada obliga a que sigan coincidiendo en el futuro.
+// Catalogo DISTINTO (a proposito) del de FiltrosExportacionInvestigador
+// (solicitudExportacion.ts, DIMENSIONES_FILTRO_EXPORTACION) -- repetido
+// aqui como arreglo de string propio (dominio puro, sin depender de ese
+// modulo) porque las dos listas evolucionan por razones distintas: una
+// es "que puede filtrar una solicitud de exportacion" (incluye
+// `subsector`, que esta comparacion no usa), la otra es "por que
+// dimension puede comparar el investigador en pantalla". Comparten
+// pais/sector/rangoTamano/rolParticipante/tecnologia/periodo; nada
+// obliga a que sigan coincidiendo en algo mas que eso en el futuro.
 export const DIMENSIONES_COMPARACION_GRUPOS = [
   "pais",
   "sector",
