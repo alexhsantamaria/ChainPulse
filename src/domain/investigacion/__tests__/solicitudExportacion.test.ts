@@ -59,13 +59,15 @@ describe("filtrosExportacionSchema", () => {
     expect(filtrosExportacionSchema.safeParse({}).success).toBe(true);
   });
 
-  it("acepta las 5 dimensiones reales con arrays de strings", () => {
+  it("acepta las 7 dimensiones reales con arrays de strings (incluye tecnologia/periodo, agregadas en el follow-up del 2026-12-16)", () => {
     const resultado = filtrosExportacionSchema.safeParse({
       pais: ["Peru"],
       sector: ["Manufactura"],
       subsector: ["Textil"],
       rangoTamano: ["PEQUENA"],
       rolParticipante: ["PROVEEDOR"],
+      tecnologia: ["sap_erp"],
+      periodo: ["2026-T4"],
     });
     expect(resultado.success).toBe(true);
   });
@@ -75,8 +77,8 @@ describe("filtrosExportacionSchema", () => {
     expect(resultado.success).toBe(true);
   });
 
-  it("rechaza 'tecnologia' -- no existe en DatasetContribution, .strict() la rechaza explicitamente en vez de ignorarla en silencio", () => {
-    const resultado = filtrosExportacionSchema.safeParse({ tecnologia: ["IA"] });
+  it("rechaza un nombre de dimension no reconocido (typo/inventado) -- .strict() lo rechaza explicitamente en vez de ignorarlo en silencio", () => {
+    const resultado = filtrosExportacionSchema.safeParse({ dimensionInventada: ["x"] });
     expect(resultado.success).toBe(false);
   });
 
@@ -202,6 +204,22 @@ describe("construirWhereFiltrosExportacion", () => {
   it("solo desde (sin hasta) deja un rango abierto hacia adelante", () => {
     expect(construirWhereFiltrosExportacion({ desde: "2026-01-01" })).toEqual({
       createdAt: { gte: new Date("2026-01-01T00:00:00.000Z") },
+    });
+  });
+
+  it("tecnologia y periodo (agregadas en el follow-up del 2026-12-16) se traducen a { in: [...] } igual que las demas dimensiones categoricas, nunca como un rango", () => {
+    expect(construirWhereFiltrosExportacion({ tecnologia: ["sap_erp"], periodo: ["2026-T4", "2026-T3"] })).toEqual({
+      tecnologia: { in: ["sap_erp"] },
+      periodo: { in: ["2026-T3", "2026-T4"] },
+    });
+  });
+
+  it("tecnologia/periodo combinados con desde/hasta producen las dos formas de restriccion a la vez (no son alternativas entre si)", () => {
+    expect(
+      construirWhereFiltrosExportacion({ periodo: ["2026-T4"], desde: "2026-10-01", hasta: "2026-12-31" }),
+    ).toEqual({
+      periodo: { in: ["2026-T4"] },
+      createdAt: { gte: new Date("2026-10-01T00:00:00.000Z"), lte: new Date("2026-12-31T23:59:59.999Z") },
     });
   });
 });

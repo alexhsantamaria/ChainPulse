@@ -128,6 +128,23 @@ describe("SolicitarExportacionForm", () => {
     expect(body.filtros).toEqual({ pais: ["Perú", "Colombia"], desde: "2026-01-01", hasta: "2026-01-31" });
   });
 
+  it("I6-21. llenando tecnologia y periodo (agregadas en el follow-up del 2026-12-16), el body los incluye como arrays igual que las demas dimensiones", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(202, { ok: true, solicitud: { id: "sol-1", estado: "PENDIENTE", formato: "CSV" } }),
+    );
+    const usuario = userEvent.setup();
+    render(<SolicitarExportacionForm numeroDataset={3} />);
+
+    await usuario.type(screen.getByLabelText(/Propósito/), "con tecnologia y periodo");
+    await usuario.type(screen.getByLabelText(/Tecnología/), "sap_erp, excel");
+    await usuario.type(screen.getByLabelText(/^Periodo/), "2026-T4");
+    await usuario.click(screen.getByRole("button", { name: "Solicitar exportación" }));
+    await waitFor(() => expect(screen.getByText("Solicitud creada.")).toBeTruthy());
+
+    const body = JSON.parse(fetchMock.mock.calls[0]![1].body);
+    expect(body.filtros).toEqual({ tecnologia: ["sap_erp", "excel"], periodo: ["2026-T4"] });
+  });
+
   it("I6-21. un campo de filtro con solo espacios/comas vacias nunca agrega esa dimension al body", async () => {
     fetchMock.mockResolvedValue(
       jsonResponse(202, { ok: true, solicitud: { id: "sol-1", estado: "PENDIENTE", formato: "CSV" } }),
