@@ -67,6 +67,11 @@ import {
   serializarPrevalenciaAccionesElegidas,
   type ResultadoPrevalenciaAccionesElegidasSerializable,
 } from "./accionesElegidasAgregado";
+import {
+  calcularAgregadoComparacionGrupos,
+  serializarComparacionPorGrupos,
+  type ResultadoComparacionGruposSerializable,
+} from "./comparacionGruposAgregado";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mismo criterio que TxCobertura en src/infra/kpis/cobertura/importar.ts: engineType="client" (ADR-0003) tipa PrismaClient/Tx como any en este entorno.
 export type TxInvestigacion = any;
@@ -146,6 +151,15 @@ export interface ManifiestoConstruccion {
   // exista el consentimiento compartido de cuenta completa -- "fallar
   // cerrado", no un bug.
   readonly accionesElegidas?: ResultadoPrevalenciaAccionesElegidasSerializable;
+  // I6-14/I6-23 (§14.2/§14.3) -- mismo criterio que mapaConexiones/
+  // kpisAgregados/accionesElegidas de arriba: agregado independiente, ya
+  // serializado -- ver comparacionGruposAgregado.ts. A diferencia de esos
+  // tres, este SI lee DatasetContribution directamente (misma tabla que
+  // generacionExportacion.ts, sin RLS real -- nunca necesita el
+  // consentimiento compartido de cuenta completa ni una funcion SQL
+  // SECURITY DEFINER), asi que no tiene el mismo "Map vacio mientras no
+  // exista tal consentimiento" que los otros tres.
+  readonly comparacionGrupos?: ResultadoComparacionGruposSerializable;
 }
 
 const METRICA_VACIA: MetricaConstruccion = {
@@ -183,6 +197,7 @@ export function parsearManifiesto(valor: unknown): ManifiestoConstruccion {
     mapaConexiones: objeto.mapaConexiones as ResultadoPrevalenciaMapaConexionesSerializable | undefined,
     kpisAgregados: objeto.kpisAgregados as ResultadoKpisAgregadosSerializable | undefined,
     accionesElegidas: objeto.accionesElegidas as ResultadoPrevalenciaAccionesElegidasSerializable | undefined,
+    comparacionGrupos: objeto.comparacionGrupos as ResultadoComparacionGruposSerializable | undefined,
   };
 }
 
@@ -657,6 +672,9 @@ export async function evaluarCeldasYDecidirPublicacion(
   const mapaConexiones = serializarPrevalenciaMapaConexiones(await calcularAgregadoMapaConexiones(tx, umbral));
   const kpisAgregados = serializarAgregadoKpis(await calcularAgregadoKpisInvestigacion(tx, umbral));
   const accionesElegidas = serializarPrevalenciaAccionesElegidas(await calcularAgregadoAccionesElegidas(tx, umbral));
+  const comparacionGrupos = serializarComparacionPorGrupos(
+    await calcularAgregadoComparacionGrupos(tx, datasetVersionId, umbral),
+  );
 
   const manifiestoBase: ManifiestoConstruccion = {
     ...manifiestoActual,
@@ -668,6 +686,7 @@ export async function evaluarCeldasYDecidirPublicacion(
     mapaConexiones,
     kpisAgregados,
     accionesElegidas,
+    comparacionGrupos,
   };
 
   if (resultado.publicado) {
