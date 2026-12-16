@@ -16,6 +16,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
 import {
   solicitarDerechos,
   type AlcanceRetiroDerechos,
@@ -162,7 +163,11 @@ export default function SolicitudDerechosForm({ evaluacionIdInicial }: { evaluac
         )}
 
         <p className="text-xs text-slate-400">
-          Próximamente: enlace a nuestra política de privacidad (pendiente de aprobación).
+          Puedes leer nuestra{" "}
+          <Link href="/politica-privacidad" className="underline">
+            Política de Privacidad
+          </Link>
+          .
         </p>
 
         <div ref={mensajeRef} tabIndex={-1} aria-live="polite" aria-atomic="true" className="focus:outline-none">
