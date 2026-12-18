@@ -19,7 +19,7 @@ export default function HomePage() {
       >
         Comenzar evaluación gratuita
       </Link>
-      <p className="text-xs text-slate-400">Sin crear cuenta.</p>
+      <p className="text-xs text-slate-600">Sin crear cuenta.</p>
       <Link href="/login" className="text-sm text-slate-500 underline">
         ¿Ya tenés una cuenta? Iniciar sesión
       </Link>

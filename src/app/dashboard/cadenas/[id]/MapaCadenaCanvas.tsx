@@ -1186,7 +1186,7 @@ export default function MapaCadenaCanvas({
               Cancelar
             </button>
           </div>
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-slate-600">
             Tip: con este panel abierto también podés presionar Supr o Backspace para eliminar la
             conexión.
           </p>
