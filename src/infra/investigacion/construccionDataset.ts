@@ -52,6 +52,21 @@ import {
   type ResultadoTasaNoSeSerializable,
 } from "./agregadosOperativos";
 import type { ResultadoTiemposAbandono } from "../../domain/investigacion/tiemposAbandono";
+import {
+  calcularAgregadoMapaConexiones,
+  serializarPrevalenciaMapaConexiones,
+  type ResultadoPrevalenciaMapaConexionesSerializable,
+} from "./mapaConexionesAgregado";
+import {
+  calcularAgregadoKpisInvestigacion,
+  serializarAgregadoKpis,
+  type ResultadoKpisAgregadosSerializable,
+} from "./kpisAgregadosInvestigacion";
+import {
+  calcularAgregadoAccionesElegidas,
+  serializarPrevalenciaAccionesElegidas,
+  type ResultadoPrevalenciaAccionesElegidasSerializable,
+} from "./accionesElegidasAgregado";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mismo criterio que TxCobertura en src/infra/kpis/cobertura/importar.ts: engineType="client" (ADR-0003) tipa PrismaClient/Tx como any en este entorno.
 export type TxInvestigacion = any;
@@ -112,6 +127,25 @@ export interface ManifiestoConstruccion {
   // columna es JSONB -- ver agregadosOperativos.ts.
   readonly tiemposAbandono?: ResultadoTiemposAbandono;
   readonly tasaNoSe?: ResultadoTasaNoSeSerializable;
+  // I6-15 (§14.2) -- mismo criterio que tiemposAbandono/tasaNoSe de arriba:
+  // agregado independiente, calculado siempre, ya serializado (Map ->
+  // Record) porque esta columna es JSONB -- ver mapaConexionesAgregado.ts.
+  // Devuelve siempre un Map vacio (prevalenciaPorPar: {}) mientras no
+  // exista el consentimiento amplio de investigacion agregada -- "fallar
+  // cerrado", no un bug (ver cabecera de mapaConexionesAgregado.ts).
+  readonly mapaConexiones?: ResultadoPrevalenciaMapaConexionesSerializable;
+  // I6-16 (§14.2) -- mismo criterio que mapaConexiones de arriba: agregado
+  // independiente, calculado siempre, ya serializado -- ver
+  // kpisAgregadosInvestigacion.ts. Devuelve siempre Maps vacios mientras
+  // no exista el consentimiento compartido de cuenta completa (ver
+  // consentimientoCuentaCompleta.ts) -- "fallar cerrado", no un bug.
+  readonly kpisAgregados?: ResultadoKpisAgregadosSerializable;
+  // I6-18 (§14.2) -- mismo criterio que mapaConexiones/kpisAgregados de
+  // arriba: agregado independiente, ya serializado -- ver
+  // accionesElegidasAgregado.ts. Devuelve siempre un Map vacio mientras no
+  // exista el consentimiento compartido de cuenta completa -- "fallar
+  // cerrado", no un bug.
+  readonly accionesElegidas?: ResultadoPrevalenciaAccionesElegidasSerializable;
 }
 
 const METRICA_VACIA: MetricaConstruccion = {
@@ -146,6 +180,9 @@ export function parsearManifiesto(valor: unknown): ManifiestoConstruccion {
         : ANONIMIZACION_RULE_VERSION,
     tiemposAbandono: objeto.tiemposAbandono as ResultadoTiemposAbandono | undefined,
     tasaNoSe: objeto.tasaNoSe as ResultadoTasaNoSeSerializable | undefined,
+    mapaConexiones: objeto.mapaConexiones as ResultadoPrevalenciaMapaConexionesSerializable | undefined,
+    kpisAgregados: objeto.kpisAgregados as ResultadoKpisAgregadosSerializable | undefined,
+    accionesElegidas: objeto.accionesElegidas as ResultadoPrevalenciaAccionesElegidasSerializable | undefined,
   };
 }
 
@@ -610,6 +647,9 @@ export async function evaluarCeldasYDecidirPublicacion(
   // (o el propio Investigador revisando por que no se publico) los vea.
   const tiemposAbandono = await calcularAgregadoTiemposYAbandono(tx, ahora, umbral);
   const tasaNoSe = serializarTasaNoSe(await calcularAgregadoTasaNoSe(tx, umbral));
+  const mapaConexiones = serializarPrevalenciaMapaConexiones(await calcularAgregadoMapaConexiones(tx, umbral));
+  const kpisAgregados = serializarAgregadoKpis(await calcularAgregadoKpisInvestigacion(tx, umbral));
+  const accionesElegidas = serializarPrevalenciaAccionesElegidas(await calcularAgregadoAccionesElegidas(tx, umbral));
 
   const manifiestoBase: ManifiestoConstruccion = {
     ...manifiestoActual,
@@ -618,6 +658,9 @@ export async function evaluarCeldasYDecidirPublicacion(
     ruleVersionAnonimizacion: ANONIMIZACION_RULE_VERSION,
     tiemposAbandono,
     tasaNoSe,
+    mapaConexiones,
+    kpisAgregados,
+    accionesElegidas,
   };
 
   if (resultado.publicado) {
