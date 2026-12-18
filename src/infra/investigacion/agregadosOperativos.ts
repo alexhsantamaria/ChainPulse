@@ -42,6 +42,12 @@ import {
   type ResultadoTasaNoSe,
   type MetricaAgregada as MetricaAgregadaTasaNoSe,
 } from "../../domain/investigacion/tasaNoSe";
+import {
+  calcularTasaCambioRespuesta,
+  type RegistroRespuestaCambio,
+  type ResultadoTasaCambioRespuesta,
+  type MetricaAgregada as MetricaAgregadaTasaCambioRespuesta,
+} from "../../domain/investigacion/tasaCambioRespuesta";
 import { UMBRAL_K_ANONIMATO_DEFAULT } from "../../domain/investigacion/anonimizacion";
 import { calcularOrgAnonimaIdEvaluacionAnonima } from "./orgAnonimaId";
 
@@ -186,6 +192,64 @@ export interface ResultadoTasaNoSeSerializable {
 }
 
 export function serializarTasaNoSe(resultado: ResultadoTasaNoSe): ResultadoTasaNoSeSerializable {
+  return {
+    ruleVersion: resultado.ruleVersion,
+    tasaPorPregunta: Object.fromEntries(resultado.tasaPorPregunta),
+    totalRespuestasPorPregunta: Object.fromEntries(resultado.totalRespuestasPorPregunta),
+  };
+}
+
+// ============================================================
+// I6-13 (mitad "cambios de respuesta") -- mismo patron exacto que la
+// seccion de tasaNoSe de arriba.
+// ============================================================
+
+interface FilaRespuestaCambio {
+  readonly evaluacionExpresV2Id: string;
+  readonly vecesModificada: number;
+  readonly preguntaCodigo: string;
+}
+
+/**
+ * SELECT explicito -- SOLO "evaluacionExpresV2Id"/"vecesModificada" de
+ * respuestas (nunca opcionSeleccionada/contextoLibre, texto libre de
+ * Q5) mas "codigo" de pregunta_versiones (contenido, "Q1".."Q7" -- nunca
+ * el id de fila, que cambia entre versiones del cuestionario).
+ */
+async function obtenerFilasRespuestaCambio(tx: TxInvestigacion): Promise<FilaRespuestaCambio[]> {
+  return tx.$queryRaw`
+    SELECT r."evaluacionExpresV2Id" AS "evaluacionExpresV2Id", r."vecesModificada" AS "vecesModificada", pv."codigo" AS "preguntaCodigo"
+    FROM "respuestas" r
+    JOIN "pregunta_versiones" pv ON pv."id" = r."preguntaVersionId"
+  `;
+}
+
+export async function calcularAgregadoTasaCambioRespuesta(
+  tx: TxInvestigacion,
+  umbral: number = UMBRAL_K_ANONIMATO_DEFAULT,
+): Promise<ResultadoTasaCambioRespuesta> {
+  const filas = await obtenerFilasRespuestaCambio(tx);
+  const idsUnicos = [...new Set(filas.map((f) => f.evaluacionExpresV2Id))];
+  const vigentes = await obtenerConsentimientosVigentesLocal(tx, idsUnicos);
+  const registros: RegistroRespuestaCambio[] = filas
+    .filter((f) => vigentes.get(f.evaluacionExpresV2Id) === true)
+    .map((f) => ({
+      orgAnonimaId: calcularOrgAnonimaIdEvaluacionAnonima(f.evaluacionExpresV2Id),
+      preguntaCodigo: f.preguntaCodigo,
+      cambiada: f.vecesModificada > 0,
+    }));
+  return calcularTasaCambioRespuesta(registros, umbral);
+}
+
+export interface ResultadoTasaCambioRespuestaSerializable {
+  readonly ruleVersion: string;
+  readonly tasaPorPregunta: Record<string, MetricaAgregadaTasaCambioRespuesta>;
+  readonly totalRespuestasPorPregunta: Record<string, number>;
+}
+
+export function serializarTasaCambioRespuesta(
+  resultado: ResultadoTasaCambioRespuesta,
+): ResultadoTasaCambioRespuestaSerializable {
   return {
     ruleVersion: resultado.ruleVersion,
     tasaPorPregunta: Object.fromEntries(resultado.tasaPorPregunta),

@@ -95,7 +95,7 @@ export default function ResultadoForm({ evaluacionId }: { evaluacionId: string }
       <ol className="flex flex-col gap-4">
         {estado.hallazgos.map((hallazgo, indice) => (
           <li key={`${hallazgo.dimension}-${indice}`} className="rounded border border-slate-200 p-4">
-            <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
+            <p className="text-xs font-medium uppercase tracking-wide text-slate-600">
               {etiquetaDimension(hallazgo.dimension)}
             </p>
             <p className="mt-1 text-sm text-slate-900">{hallazgo.statement}</p>

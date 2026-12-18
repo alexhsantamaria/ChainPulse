@@ -54,6 +54,12 @@ export default async function LayoutInvestigador({ children }: { children: React
           >
             Mis solicitudes de exportación
           </Link>
+          <Link
+            href="/plataforma/investigador/preguntas-sugeridas"
+            className="rounded px-2 py-1 text-slate-700 underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
+          >
+            Preguntas sugeridas
+          </Link>
         </nav>
       </header>
       <main className="flex flex-col gap-6">{children}</main>

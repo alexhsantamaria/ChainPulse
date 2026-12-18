@@ -15,6 +15,7 @@ import {
   crearDatasetVersionBorrador,
   evaluarCeldas,
   construirContribucion,
+  construirCitaCualitativaAInsertar,
   procesarLoteConstruccion,
   construirODecidirPublicacion,
   parsearManifiesto,
@@ -35,6 +36,7 @@ function manifiestoVacio(overrides: Partial<ManifiestoConstruccion> = {}): Manif
       contribucionesAceptadas: 0,
       excluidasPorConsentimiento: 0,
       descartadasPorSnapshotInvalido: 0,
+      citasCualitativasCreadas: 0,
     },
     ruleVersionAnonimizacion: "investigacion-anonimizacion-v1",
     ...overrides,
@@ -63,6 +65,12 @@ function filaHallazgo(overrides: Partial<FilaHallazgoExpresLote> = {}): FilaHall
           preguntaCodigos: ["Q1", "Q2"],
         },
     createdAt: overrides.createdAt ?? new Date("2026-11-01T00:00:00.000Z"),
+    // I6-24/I6-25 -- null por defecto (el caso normal: la mayoria de filas
+    // no son la primera de su evaluacion, y muchas evaluaciones nunca
+    // respondieron la pregunta de citas). Tanto "omitido" como "null
+    // explicito" quieren el mismo default aca, a diferencia de
+    // contextoSnapshot arriba -- "??" alcanza.
+    citaCualitativaRedactada: overrides.citaCualitativaRedactada ?? null,
   };
 }
 
@@ -277,6 +285,36 @@ describe("construirContribucion", () => {
 });
 
 // ============================================================
+// construirCitaCualitativaAInsertar -- funcion pura, null si no hay texto
+// (el caso normal), fila a insertar si lo hay (I6-24/I6-25)
+// ============================================================
+describe("construirCitaCualitativaAInsertar", () => {
+  it("devuelve null si citaCualitativaRedactada es null -- el caso normal (mayoria de filas)", () => {
+    const resultado = construirCitaCualitativaAInsertar(filaHallazgo(), "version-1");
+    expect(resultado).toBeNull();
+  });
+
+  it("devuelve la fila a insertar cuando hay texto ya redactado", () => {
+    const resultado = construirCitaCualitativaAInsertar(
+      filaHallazgo({ citaCualitativaRedactada: "el proveedor no avisó a tiempo [REDACTADO]" }),
+      "version-1",
+    );
+    expect(resultado).toEqual({
+      datasetVersionId: "version-1",
+      textoRedactado: "el proveedor no avisó a tiempo [REDACTADO]",
+    });
+  });
+
+  it("nunca incluye evaluacionExpresV2Id ni ningun otro identificador real en la fila construida", () => {
+    const resultado = construirCitaCualitativaAInsertar(
+      filaHallazgo({ evaluacionExpresV2Id: "evaluacion-secreta-456", citaCualitativaRedactada: "texto redactado" }),
+      "version-1",
+    );
+    expect(JSON.stringify(resultado)).not.toContain("evaluacion-secreta-456");
+  });
+});
+
+// ============================================================
 // procesarLoteConstruccion -- exclusion por consentimiento, avance de
 // checkpoint, insercion atomica
 // ============================================================
@@ -291,6 +329,7 @@ describe("procesarLoteConstruccion", () => {
         .mockResolvedValueOnce(opciones.lote) // obtenerSiguienteLoteHallazgosExpres
         .mockResolvedValueOnce(opciones.consentimientos), // obtenerConsentimientosVigentes
       datasetContribution: { createMany: vi.fn().mockResolvedValue({ count: opciones.lote.length }) },
+      citaCualitativa: { createMany: vi.fn().mockResolvedValue({ count: 0 }) },
       datasetVersion: { update: vi.fn().mockResolvedValue(undefined) },
     };
   }
@@ -341,12 +380,110 @@ describe("procesarLoteConstruccion", () => {
     const tx = {
       $queryRaw: vi.fn().mockResolvedValueOnce([]),
       datasetContribution: { createMany: vi.fn() },
+      citaCualitativa: { createMany: vi.fn() },
       datasetVersion: { update: vi.fn() },
     };
     const resultado = await procesarLoteConstruccion(tx, "version-1", manifiestoVacio(), 500);
     expect(resultado.numFilas).toBe(0);
+    expect(resultado.numCitasCualitativasCreadas).toBe(0);
     expect(tx.datasetContribution.createMany).not.toHaveBeenCalled();
+    expect(tx.citaCualitativa.createMany).not.toHaveBeenCalled();
     expect(tx.datasetVersion.update).not.toHaveBeenCalled();
+  });
+
+  // I6-24/I6-25 (2026-12-16) -- citas cualitativas creadas junto con la
+  // contribucion, en el mismo lote/transaccion.
+  it("crea una CitaCualitativa cuando el hallazgo consentido trae texto ya redactado", async () => {
+    const lote = [
+      filaHallazgo({
+        id: "h1",
+        evaluacionExpresV2Id: "e1",
+        citaCualitativaRedactada: "el proveedor no avisó a tiempo [REDACTADO]",
+      }),
+    ];
+    const tx = crearTx({
+      lote,
+      consentimientos: [{ evaluacionExpresV2Id: "e1", aceptado: true, retiradoEn: null }],
+    });
+
+    const resultado = await procesarLoteConstruccion(tx, "version-1", manifiestoVacio(), 500);
+
+    expect(resultado.numCitasCualitativasCreadas).toBe(1);
+    expect(tx.citaCualitativa.createMany).toHaveBeenCalledWith({
+      data: [{ datasetVersionId: "version-1", textoRedactado: "el proveedor no avisó a tiempo [REDACTADO]" }],
+    });
+  });
+
+  it("nunca crea CitaCualitativa para un hallazgo SIN consentimiento vigente, aunque traiga texto redactado", async () => {
+    const lote = [
+      filaHallazgo({
+        id: "h1",
+        evaluacionExpresV2Id: "e1",
+        citaCualitativaRedactada: "texto que no deberia publicarse",
+      }),
+    ];
+    const tx = crearTx({
+      lote,
+      consentimientos: [{ evaluacionExpresV2Id: "e1", aceptado: false, retiradoEn: null }],
+    });
+
+    const resultado = await procesarLoteConstruccion(tx, "version-1", manifiestoVacio(), 500);
+
+    expect(resultado.numCitasCualitativasCreadas).toBe(0);
+    expect(tx.citaCualitativa.createMany).not.toHaveBeenCalled();
+  });
+
+  it("la mayoria de filas sin texto (null) no crean CitaCualitativa -- solo las que lo traen", async () => {
+    const lote = [
+      filaHallazgo({ id: "h1", evaluacionExpresV2Id: "e1" }), // citaCualitativaRedactada: null (default)
+      filaHallazgo({
+        id: "h2",
+        evaluacionExpresV2Id: "e2",
+        citaCualitativaRedactada: "unica cita de este lote",
+      }),
+    ];
+    const tx = crearTx({
+      lote,
+      consentimientos: [
+        { evaluacionExpresV2Id: "e1", aceptado: true, retiradoEn: null },
+        { evaluacionExpresV2Id: "e2", aceptado: true, retiradoEn: null },
+      ],
+    });
+
+    const resultado = await procesarLoteConstruccion(tx, "version-1", manifiestoVacio(), 500);
+
+    expect(resultado.numCitasCualitativasCreadas).toBe(1);
+    expect(tx.citaCualitativa.createMany).toHaveBeenCalledWith({
+      data: [{ datasetVersionId: "version-1", textoRedactado: "unica cita de este lote" }],
+    });
+  });
+
+  it("acumula citasCualitativasCreadas en el manifiesto persistido, sumando sobre lo ya contado", async () => {
+    const lote = [
+      filaHallazgo({
+        id: "h1",
+        evaluacionExpresV2Id: "e1",
+        citaCualitativaRedactada: "nueva cita",
+      }),
+    ];
+    const tx = crearTx({
+      lote,
+      consentimientos: [{ evaluacionExpresV2Id: "e1", aceptado: true, retiradoEn: null }],
+    });
+    const manifiestoConCitasPrevias = manifiestoVacio({
+      metrica: {
+        filasExaminadas: 10,
+        contribucionesAceptadas: 10,
+        excluidasPorConsentimiento: 0,
+        descartadasPorSnapshotInvalido: 0,
+        citasCualitativasCreadas: 3,
+      },
+    });
+
+    await procesarLoteConstruccion(tx, "version-1", manifiestoConCitasPrevias, 500);
+
+    const llamada = tx.datasetVersion.update.mock.calls[0]![0];
+    expect(llamada.data.manifiesto.metrica.citasCualitativasCreadas).toBe(4);
   });
 });
 
@@ -375,6 +512,7 @@ describe("construirODecidirPublicacion", () => {
         .mockResolvedValueOnce([]) // siguiente lote: nada nuevo
         .mockResolvedValueOnce([]) // I6-12: evaluaciones_expres_v2 (vacio)
         .mockResolvedValueOnce([]) // I6-13: respuestas (vacio)
+        .mockResolvedValueOnce([]) // I6-13 (cambio): respuestas (vacio)
         .mockResolvedValueOnce([]) // I6-15: pares de mapa (vacio)
         .mockResolvedValueOnce([]) // I6-16: observaciones de KPI (vacio)
         .mockResolvedValueOnce([]) // I6-18: acciones elegidas (vacio)
@@ -406,6 +544,7 @@ describe("construirODecidirPublicacion", () => {
         contribucionesAceptadas: 5,
         excluidasPorConsentimiento: 0,
         descartadasPorSnapshotInvalido: 0,
+        citasCualitativasCreadas: 0,
       },
     });
     const filasRestantes = [filaHallazgo({ id: "h-6", evaluacionExpresV2Id: "e6", createdAt: new Date("2026-11-06T00:00:00Z") })];
@@ -418,6 +557,7 @@ describe("construirODecidirPublicacion", () => {
         .mockResolvedValueOnce([]) // lote 2: ya no queda nada
         .mockResolvedValueOnce([]) // I6-12: evaluaciones_expres_v2 (vacio)
         .mockResolvedValueOnce([]) // I6-13: respuestas (vacio)
+        .mockResolvedValueOnce([]) // I6-13 (cambio): respuestas (vacio)
         .mockResolvedValueOnce([]) // I6-15: pares de mapa (vacio)
         .mockResolvedValueOnce([]) // I6-16: observaciones de KPI (vacio)
         .mockResolvedValueOnce([]), // I6-18: acciones elegidas (vacio)
@@ -488,6 +628,7 @@ describe("construirODecidirPublicacion", () => {
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([]) // I6-12: evaluaciones_expres_v2 (vacio)
         .mockResolvedValueOnce([]) // I6-13: respuestas (vacio)
+        .mockResolvedValueOnce([]) // I6-13 (cambio): respuestas (vacio)
         .mockResolvedValueOnce([]) // I6-15: pares de mapa (vacio)
         .mockResolvedValueOnce([]) // I6-16: observaciones de KPI (vacio)
         .mockResolvedValueOnce([]), // I6-18: acciones elegidas (vacio)
@@ -515,6 +656,7 @@ describe("construirODecidirPublicacion", () => {
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([]) // I6-12: evaluaciones_expres_v2 (vacio)
         .mockResolvedValueOnce([]) // I6-13: respuestas (vacio)
+        .mockResolvedValueOnce([]) // I6-13 (cambio): respuestas (vacio)
         .mockResolvedValueOnce([]) // I6-15: pares de mapa (vacio)
         .mockResolvedValueOnce([]) // I6-16: observaciones de KPI (vacio)
         .mockResolvedValueOnce([]), // I6-18: acciones elegidas (vacio)
@@ -561,6 +703,7 @@ describe("construirODecidirPublicacion", () => {
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([]) // I6-12: evaluaciones_expres_v2 (vacio, via $queryRaw -- nunca via tx.evaluacionExpresV2)
         .mockResolvedValueOnce([]) // I6-13: respuestas (vacio)
+        .mockResolvedValueOnce([]) // I6-13 (cambio): respuestas (vacio)
         .mockResolvedValueOnce([]) // I6-15: pares de mapa (vacio)
         .mockResolvedValueOnce([]) // I6-16: observaciones de KPI (vacio)
         .mockResolvedValueOnce([]), // I6-18: acciones elegidas (vacio)
@@ -593,7 +736,7 @@ describe("construirODecidirPublicacion", () => {
     expect(resultado.ok).toBe(true);
   });
 
-  it("I6-12/I6-13 -- el manifiesto final persistido trae tiemposAbandono y tasaNoSe (serializado, nunca un Map crudo)", async () => {
+  it("I6-12/I6-13 -- el manifiesto final persistido trae tiemposAbandono, tasaNoSe y tasaCambioRespuesta (serializados, nunca un Map crudo)", async () => {
     const hallazgo = filaHallazgo({ id: "h-1", evaluacionExpresV2Id: "e1", createdAt: new Date("2026-11-01T00:00:00Z") });
     const tx = {
       $queryRaw: vi
@@ -610,6 +753,9 @@ describe("construirODecidirPublicacion", () => {
         // I6-13 -- una respuesta "no se" de Q1, misma evaluacion.
         .mockResolvedValueOnce([{ evaluacionExpresV2Id: "e1", noSabe: true, preguntaCodigo: "Q1" }])
         .mockResolvedValueOnce([{ evaluacionExpresV2Id: "e1", aceptado: true, retiradoEn: null }]) // consentimiento I6-13
+        // I6-13 (cambio) -- esa misma respuesta de Q1, cambiada una vez.
+        .mockResolvedValueOnce([{ evaluacionExpresV2Id: "e1", vecesModificada: 1, preguntaCodigo: "Q1" }])
+        .mockResolvedValueOnce([{ evaluacionExpresV2Id: "e1", aceptado: true, retiradoEn: null }]) // consentimiento I6-13 (cambio)
         .mockResolvedValueOnce([]) // I6-15: pares de mapa (vacio)
         .mockResolvedValueOnce([]) // I6-16: observaciones de KPI (vacio)
         .mockResolvedValueOnce([]), // I6-18: acciones elegidas (vacio)
@@ -634,6 +780,9 @@ describe("construirODecidirPublicacion", () => {
     // si fuera un Map, JSON.stringify/manifiestoAJson lo habria vaciado a "{}".
     expect(ultimoManifiesto?.tasaNoSe?.tasaPorPregunta).toEqual({ Q1: { publicable: true, valor: 1 } });
     expect(ultimoManifiesto?.tasaNoSe?.totalRespuestasPorPregunta).toEqual({ Q1: 1 });
+    // I6-13 (cambio) -- misma validacion, para el agregado hermano.
+    expect(ultimoManifiesto?.tasaCambioRespuesta?.tasaPorPregunta).toEqual({ Q1: { publicable: true, valor: 1 } });
+    expect(ultimoManifiesto?.tasaCambioRespuesta?.totalRespuestasPorPregunta).toEqual({ Q1: 1 });
   });
 });
 

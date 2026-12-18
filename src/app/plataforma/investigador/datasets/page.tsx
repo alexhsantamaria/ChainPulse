@@ -7,10 +7,14 @@
 // guard de rol ya corrio en el layout padre.
 import Link from "next/link";
 import { listarDatasetVersionesPublicadas } from "@/infra/investigacion/listadosInvestigador";
+import FechaLocal from "../../_compartido/FechaLocal";
 
-function formatearFecha(fecha: Date | null): string {
-  if (!fecha) return "sin fecha de publicación";
-  return new Date(fecha).toLocaleDateString("es-PE", { year: "numeric", month: "long", day: "numeric" });
+// S10-09 -- publicadoEn es un instante real, no un periodo calendario:
+// FechaLocal (Componente de Cliente) lo traduce a la zona del navegador
+// de quien mira, en vez de a la zona del servidor.
+function FechaMostrada({ fecha }: { fecha: Date | null }) {
+  if (!fecha) return <>sin fecha de publicación</>;
+  return <FechaLocal valor={fecha} locale="es-PE" opciones={{ year: "numeric", month: "long", day: "numeric" }} />;
 }
 
 export default async function DatasetsInvestigadorPage() {
@@ -44,7 +48,7 @@ export default async function DatasetsInvestigadorPage() {
                 <p className="mt-1 text-sm text-slate-700">
                   {dataset.totalOrganizaciones} organizaciones · {dataset.totalContribuciones} contribuciones
                 </p>
-                <p className="mt-1 text-sm text-slate-400">Publicado: {formatearFecha(dataset.publicadoEn)}</p>
+                <p className="mt-1 text-sm text-slate-600">Publicado: <FechaMostrada fecha={dataset.publicadoEn} /></p>
               </Link>
             </li>
           ))}

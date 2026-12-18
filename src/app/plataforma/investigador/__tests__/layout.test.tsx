@@ -24,7 +24,7 @@ describe("LayoutInvestigador", () => {
     expect(modulo.dynamic).toBe("force-dynamic");
   });
 
-  it("sesion INVESTIGADOR vigente -- renderiza nav con los dos enlaces del area y la sesion, sin redirigir", async () => {
+  it("sesion INVESTIGADOR vigente -- renderiza nav con los tres enlaces del area y la sesion, sin redirigir", async () => {
     requireInvestigadorOrRedirectMock.mockResolvedValue({
       usuarioId: "investigador-1",
       rol: "INVESTIGADOR",
@@ -41,6 +41,9 @@ describe("LayoutInvestigador", () => {
     );
     expect(screen.getByRole("link", { name: "Mis solicitudes de exportación" }).getAttribute("href")).toBe(
       "/plataforma/investigador/solicitudes",
+    );
+    expect(screen.getByRole("link", { name: "Preguntas sugeridas" }).getAttribute("href")).toBe(
+      "/plataforma/investigador/preguntas-sugeridas",
     );
     expect(screen.getByText(/investigador-1/)).toBeTruthy();
     expect(screen.getByText("contenido de prueba")).toBeTruthy();

@@ -162,7 +162,7 @@ export default function FormularioPreguntaSugerida({ evaluacionId }: { evaluacio
               aria-describedby="pregunta-sugerida-texto-contador"
               className="min-h-[4rem] rounded border border-slate-300 px-3 py-2 disabled:opacity-50"
             />
-            <span id="pregunta-sugerida-texto-contador" className="text-xs text-slate-400">
+            <span id="pregunta-sugerida-texto-contador" className="text-xs text-slate-600">
               {texto.length}/{LONGITUD_MAXIMA_TEXTO_PREGUNTA_SUGERIDA}
             </span>
           </div>

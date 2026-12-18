@@ -55,9 +55,16 @@ export async function persistirHallazgos(
   findings: readonly DiagnosticFinding[],
   respuestaIdPorCodigo: Record<string, string>,
   contexto: ContextoEvaluacion,
+  // I6-24/I6-25 (2026-12-16): texto YA REDACTADO de la pregunta no
+  // puntuable de citas cualitativas, o null si esta evaluacion no la
+  // respondio. El caller (ruta /complete) es el UNICO lugar del sistema
+  // que tiene a la vez el texto libre y los valores identificables de la
+  // evaluacion para poder tacharlos -- este modulo nunca redacta nada,
+  // solo persiste un texto que ya llega seguro.
+  citaCualitativaRedactada: string | null = null,
 ) {
   const creados = [];
-  for (const finding of findings) {
+  for (const [indice, finding] of findings.entries()) {
     const hallazgo = await tx.hallazgoExpres.create({
       data: {
         evaluacionExpresV2Id,
@@ -70,6 +77,12 @@ export async function persistirHallazgos(
         siguienteVerificacion: finding.nextCheck,
         ruleVersion: finding.ruleVersion,
         contextoSnapshot: construirContextoSnapshot(finding, contexto) as unknown as Prisma.InputJsonValue,
+        // Se completa UNICAMENTE en la primera fila (indice 0) de esta
+        // evaluacion -- el job de construccion de Investigacion procesa
+        // HallazgoExpres fila por fila (nunca agrupado por evaluacion),
+        // asi que escribirlo en mas de una fila crearia dos citas para
+        // la misma respuesta.
+        citaCualitativaRedactada: indice === 0 ? citaCualitativaRedactada : null,
       },
     });
 

@@ -11,6 +11,8 @@ import * as Sentry from "@sentry/nextjs";
 import { logError } from "@/infra/log";
 import { construirRespuestasV2 } from "@/infra/public/construirRespuestasV2";
 import { extraerTecnologia } from "@/infra/public/extraerTecnologia";
+import { extraerCitaCualitativaPendiente } from "@/infra/public/extraerCitaCualitativaPendiente";
+import { redactarTextoCita } from "@/domain/investigacion/redaccionCitas";
 import { calcularPeriodoTrimestral } from "@/domain/investigacion/periodoTrimestral";
 import { persistirHallazgos } from "@/infra/public/persistirHallazgos";
 import { obtenerIndiceOpcionQ1 } from "@/infra/public/obtenerIndiceQ1";
@@ -69,8 +71,31 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       periodo: calcularPeriodoTrimestral(evaluacion.periodoInicio),
     };
 
+    // I6-24/I6-25 (2026-12-16): este es el UNICO momento de todo el
+    // sistema en que existen a la vez el texto libre de la pregunta de
+    // citas cualitativas Y los valores identificables de esta evaluacion
+    // -- el pipeline de Investigacion (job de construccion) nunca hace
+    // JOIN contra evaluaciones_expres_v2, asi que si no se redacta ahora,
+    // ya no se puede redactar despues. Lo que sale de aca es SOLO el
+    // texto ya redactado (o null); el original nunca se persiste en
+    // ningun modelo de Investigacion.
+    const textoCitaSinRedactar = extraerCitaCualitativaPendiente(
+      evaluacion.cuestionarioVersion.preguntas,
+      evaluacion.respuestas,
+    );
+    const valoresIdentificablesEvaluacion = [
+      evaluacion.empresaNombre,
+      evaluacion.nombreCompleto,
+      evaluacion.correo,
+      evaluacion.telefono,
+    ].filter((valor): valor is string => typeof valor === "string" && valor.trim().length > 0);
+    const citaCualitativaRedactada =
+      textoCitaSinRedactar === null
+        ? null
+        : redactarTextoCita(textoCitaSinRedactar, valoresIdentificablesEvaluacion).textoRedactado;
+
     const hallazgosCreados = await prisma.$transaction((tx: Prisma.TransactionClient) =>
-      persistirHallazgos(tx, id, findings, respuestaIdPorCodigo, contexto),
+      persistirHallazgos(tx, id, findings, respuestaIdPorCodigo, contexto, citaCualitativaRedactada),
     );
 
     return NextResponse.json({
