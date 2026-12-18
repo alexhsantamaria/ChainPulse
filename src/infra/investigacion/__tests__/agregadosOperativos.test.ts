@@ -144,7 +144,6 @@ describe("calcularAgregadoTasaNoSe", () => {
     expect(resultado.totalRespuestasPorPregunta.size).toBe(0);
   });
 });
-
 describe("serializarTasaNoSe", () => {
   it("convierte los Map del resultado a Record plano (JSON-seguro)", async () => {
     const tx = {
