@@ -57,6 +57,11 @@ vi.mock("@/infra/kpis/cobertura/job", () => ({
 const obtenerBossMock = vi.fn().mockResolvedValue({ __boss: true });
 vi.mock("@/infra/jobs/pgBoss", () => ({ obtenerBoss: () => obtenerBossMock() }));
 
+const registrarAuditoriaMock = vi.fn().mockResolvedValue(undefined);
+vi.mock("@/infra/auditoria/registrarAuditoria", () => ({
+  registrarAuditoria: (...args: unknown[]) => registrarAuditoriaMock(...args),
+}));
+
 const descargarObjetoMock = vi.fn().mockResolvedValue(Buffer.from("cifrado"));
 vi.mock("@/infra/storage/r2", () => ({
   ClienteAlmacenamientoR2: vi.fn(
@@ -352,6 +357,17 @@ describe("POST .../confirmar -- confirmacion real, atomicidad y disparo inmediat
       { __boss: true },
       { importId: "import-1", empresaId: "empresa-1" },
     );
+
+    // S8-05 -- auditoria transversal, extendida al dominio de Cobertura.
+    expect(registrarAuditoriaMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        empresaId: "empresa-1",
+        usuarioId: "usuario-1",
+        accion: "IMPORTACION_CSV_CONFIRMADA",
+        entidadTipo: "ImportacionCsv",
+        entidadId: "import-1",
+      }),
+    );
   });
 
   it("si el encolado (dentro de la transaccion) falla -- 502 NO_SE_PUDO_CONFIRMAR, se registra el error, nunca dispara el procesamiento inmediato", async () => {
@@ -399,6 +415,9 @@ describe("POST .../confirmar -- reintento idempotente sobre una importacion ya C
     expect(json).toEqual({ ok: true, importId: "import-1", yaConfirmada: true });
     expect(tenantTransactionMock).not.toHaveBeenCalled();
     expect(encolarImportacionCsvMock).not.toHaveBeenCalled();
+    // S8-05 -- el reintento idempotente no es una confirmacion nueva,
+    // nunca vuelve a auditar la misma importacion.
+    expect(registrarAuditoriaMock).not.toHaveBeenCalled();
   });
 
   it("valores distintos (otra fuenteConsumo) -- 409 YA_CONFIRMADA_CON_OTROS_VALORES, nunca reescribe lo ya confirmado", async () => {

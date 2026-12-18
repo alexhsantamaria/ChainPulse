@@ -11,11 +11,12 @@ import { COLA_PURGA_HUELLA_ORIGEN } from "./purgaHuellaOrigenJob";
 import { COLA_IMPORTACION_CSV } from "../kpis/cobertura/job";
 import { COLA_CONSTRUCCION_DATASET } from "../investigacion/construccionDatasetJob";
 import { COLA_GENERACION_EXPORTACION } from "../investigacion/exportacionDatasetJob";
+import { COLA_RECOMPUTO_ACCION_PRIORITARIA } from "./recomputoAccionPrioritariaJob";
 
 export const PGBOSS_SCHEMA = "pgboss";
 
 /**
- * Las 3 colas que dependen de singletonKey (deduplicacion creada+activo)
+ * Las 4 colas que dependen de singletonKey (deduplicacion creada+activo)
  * y por eso EXIGEN policy:"exclusive" -- "standard" (la default de
  * pg-boss) no tiene ningun indice unico parcial de deduplicacion (ver el
  * comentario historico de este archivo para COLA_IMPORTACION_CSV, y la
@@ -31,9 +32,14 @@ export const COLAS_CON_SINGLETON_KEY_POLICY_EXCLUSIVE = [
   COLA_IMPORTACION_CSV,
   COLA_CONSTRUCCION_DATASET,
   COLA_GENERACION_EXPORTACION,
+  // S8-03 (2026-12-16) -- recomputo de AccionPrioritariaAgregada,
+  // deduplicado por singletonKey=cadenaId (ver
+  // recomputoAccionPrioritariaJob.ts) -- exige "exclusive" por el mismo
+  // motivo documentado arriba para las otras 3.
+  COLA_RECOMPUTO_ACCION_PRIORITARIA,
 ] as const;
 
-/** Las 4 colas que este proyecto espera que existan en el schema
+/** Las 5 colas que este proyecto espera que existan en el schema
  * "pgboss" en runtime -- usado tanto para crearlas como para verificar
  * que existen tras un bootstrap o una reconstruccion. */
 export const TODAS_LAS_COLAS_ESPERADAS = [
@@ -106,7 +112,7 @@ export interface BossConCreateQueue {
 }
 
 /**
- * Crea las 4 colas esperadas con su policy correcta -- compartido entre
+ * Crea las 5 colas esperadas con su policy correcta -- compartido entre
  * el bootstrap cotidiano y el script de reconstruccion, para que ambos
  * nunca puedan divergir sobre cuales colas existen o que policy les
  * corresponde a cada una.
@@ -126,7 +132,7 @@ export async function crearColasEsperadas(boss: BossConCreateQueue): Promise<voi
  * es "INSERT ... ON CONFLICT DO NOTHING" (node_modules/pg-boss/dist/
  * plans.js), asi que si una cola YA existia con otra policy,
  * createQueue() no la corrige -- es un no-op silencioso. Este UPDATE si
- * la corrige. Idempotente: no-op si las 3 colas ya estan en "exclusive".
+ * la corrige. Idempotente: no-op si las 4 colas ya estan en "exclusive".
  */
 export async function corregirPolicyExclusivaRetroactiva(
   client: ClientePgConQuery,
@@ -234,8 +240,8 @@ export type FabricaBossRuntime = () => BossRuntimeVerificable;
  *
  * Verifica, en este orden:
  *   1. "pgboss".version tiene exactamente 1 fila.
- *   2. Las 4 colas esperadas existen.
- *   3. Las 3 colas que usan singletonKey tienen policy='exclusive'.
+ *   2. Las 5 colas esperadas existen.
+ *   3. Las 4 colas que usan singletonKey tienen policy='exclusive'.
  *   4. chainpulse_app tiene al menos un grant SELECT sobre el schema.
  *   5. Una instancia de runtime (createSchema:false, migrate:false,
  *      igual que obtenerBoss()) arranca sin lanzar "pg-boss database

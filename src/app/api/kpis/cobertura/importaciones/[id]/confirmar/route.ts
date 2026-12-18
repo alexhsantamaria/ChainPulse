@@ -51,6 +51,7 @@ import { confirmacionesCoinciden, type DatosConfirmacionCobertura } from "@/doma
 import { claveNegocio } from "@/infra/kpis/cobertura/importar";
 import { encolarImportacionCsv, procesarImportacionCsvPropia, type MapeoColumnasPersistido } from "@/infra/kpis/cobertura/job";
 import { obtenerBoss } from "@/infra/jobs/pgBoss";
+import { registrarAuditoria } from "@/infra/auditoria/registrarAuditoria";
 
 export const runtime = "nodejs";
 
@@ -292,6 +293,19 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   } catch (err) {
     logError("api/kpis/cobertura/importaciones/[id]/confirmar (disparo inmediato)", err);
   }
+
+  // S8-05 -- auditoria transversal, extendida al dominio de Cobertura:
+  // solo se llega aca en la PRIMERA confirmacion real (PENDIENTE_REVISION
+  // -> CONFIRMADA) -- el reintento idempotente ("yaConfirmada") retorna
+  // antes, mas arriba, y nunca vuelve a auditar la misma confirmacion.
+  await registrarAuditoria({
+    empresaId: sesion.empresaId,
+    usuarioId: sesion.usuarioId,
+    accion: "IMPORTACION_CSV_CONFIRMADA",
+    entidadTipo: "ImportacionCsv",
+    entidadId: importId,
+    detalle: { kpi: "COBERTURA", estrategia: datos.estrategia },
+  });
 
   return NextResponse.json({ ok: true, importId });
 }

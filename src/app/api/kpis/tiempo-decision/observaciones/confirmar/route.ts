@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/infra/auth/session";
+import { registrarAuditoria } from "@/infra/auditoria/registrarAuditoria";
 import { confirmarTiempoDecision } from "@/infra/kpis/tiempoDecision/persistir";
 
 export const runtime = "nodejs";
@@ -14,5 +15,19 @@ export async function POST(request: Request) {
       resultado.error === "CADENA_INEXISTENTE" ? 404 : resultado.error === "DEFINICION_KPI_NO_DISPONIBLE" ? 500 : 400;
     return NextResponse.json(resultado, { status });
   }
+
+  // S8-05 -- auditoria transversal, extendida desde el ejemplo de OTIF.
+  // observacionId es opcional en el tipo de retorno (aunque persistir.ts
+  // siempre lo completa hoy) -- guard explicito en vez de "!" para no
+  // mentirle al compilador sobre esa nulabilidad.
+  if (resultado.observacionId) await registrarAuditoria({
+    empresaId: sesion.sesion.empresaId,
+    usuarioId: sesion.sesion.usuarioId,
+    accion: "OBSERVACION_KPI_CONFIRMADA",
+    entidadTipo: "ObservacionKpi",
+    entidadId: resultado.observacionId,
+    detalle: { kpi: "TIEMPO_DECISION" },
+  });
+
   return NextResponse.json(resultado);
 }

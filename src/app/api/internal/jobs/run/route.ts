@@ -15,6 +15,7 @@ import { NextResponse } from "next/server";
 import { obtenerBoss } from "@/infra/jobs/pgBoss";
 import { encolarPurgaHuellaOrigen, procesarPurgaHuellaOrigen } from "@/infra/jobs/purgaHuellaOrigenJob";
 import { procesarImportacionesCsv } from "@/infra/kpis/cobertura/job";
+import { procesarRecomputoAccionPrioritaria } from "@/infra/jobs/recomputoAccionPrioritariaJob";
 import { procesarConstruccionDataset } from "@/infra/investigacion/construccionDatasetJob";
 import { procesarGeneracionExportacion } from "@/infra/investigacion/exportacionDatasetJob";
 import {
@@ -24,6 +25,11 @@ import {
   reencolarExportacionesConLeaseVencido,
 } from "@/infra/investigacion/exportacionMantenimiento";
 import { ClienteAlmacenamientoExportacionR2 } from "@/infra/investigacion/almacenamientoExportacion";
+import {
+  reconciliarSolicitudesDerechosAgotadas,
+  expirarSolicitudesDerechosVencidas,
+  purgarSolicitudesDerechosSegunRetencion,
+} from "@/infra/rf24/mantenimientoSolicitudesDerechos";
 import { prisma } from "@/infra/prisma/client";
 import { logError } from "@/infra/log";
 
@@ -140,16 +146,72 @@ export async function GET(request: Request) {
       logError("api/internal/jobs/run (reencoladoLeaseVencido)", err);
     }
 
+    // S8-03 -- cola de recomputo de AccionPrioritariaAgregada: via de
+    // respaldo del mismo tipo que las demas (encolarRecomputoAccionPrioritaria()
+    // solo se llama una vez, desde responder/route.ts, con
+    // singletonKey=cadenaId). Su propio try/catch, igual criterio que el
+    // resto de las piezas de esta ruta.
+    let resultadoRecomputoAccionPrioritaria: { procesados: number } = { procesados: 0 };
+    try {
+      resultadoRecomputoAccionPrioritaria = await procesarRecomputoAccionPrioritaria(boss);
+    } catch (err) {
+      logError("api/internal/jobs/run (recomputoAccionPrioritaria)", err);
+    }
+
+    // RF24 PR-E -- las 3 funciones SQL de mantenimiento de
+    // solicitudes_derechos (PR-A, migracion 20261022100000) nunca
+    // habian estado conectadas a ningun disparador real (ver cabecera
+    // de mantenimientoSolicitudesDerechos.ts). Orden deliberado:
+    // reconciliar (libera arriendos muertos de workers caidos) antes
+    // de expirar, y purgar siempre al final (solo actua sobre estados
+    // terminales que las dos anteriores pueden haber producido recien).
+    // Cada una en su propio try/catch, igual criterio que el resto de
+    // las piezas de esta ruta -- un fallo aislado nunca debe ocultar
+    // los resultados ya obtenidos de las demas colas/lotes.
+    let resultadoReconciliacionSolicitudesDerechos: { canceladasPorAgotamiento: number } = {
+      canceladasPorAgotamiento: 0,
+    };
+    try {
+      resultadoReconciliacionSolicitudesDerechos = await reconciliarSolicitudesDerechosAgotadas(prisma);
+    } catch (err) {
+      logError("api/internal/jobs/run (reconciliacionSolicitudesDerechos)", err);
+    }
+
+    let resultadoExpiracionSolicitudesDerechos: { expiradasConToken: number; expiradasSinToken: number } = {
+      expiradasConToken: 0,
+      expiradasSinToken: 0,
+    };
+    try {
+      resultadoExpiracionSolicitudesDerechos = await expirarSolicitudesDerechosVencidas(prisma);
+    } catch (err) {
+      logError("api/internal/jobs/run (expiracionSolicitudesDerechos)", err);
+    }
+
+    let resultadoPurgaSolicitudesDerechos: {
+      secretosPurgados: number;
+      filasEliminadas: number;
+      intentosDescartadosPurgados: number;
+    } = { secretosPurgados: 0, filasEliminadas: 0, intentosDescartadosPurgados: 0 };
+    try {
+      resultadoPurgaSolicitudesDerechos = await purgarSolicitudesDerechosSegunRetencion(prisma);
+    } catch (err) {
+      logError("api/internal/jobs/run (purgaSolicitudesDerechos)", err);
+    }
+
     return NextResponse.json({
       ok: true,
       ...resultadoPurga,
       importacionesCsv: resultadoImportacionesCsv,
+      recomputoAccionPrioritaria: resultadoRecomputoAccionPrioritaria,
       construccionDataset: resultadoConstruccionDataset,
       generacionExportacion: resultadoGeneracionExportacion,
       invalidacionExportacion: resultadoInvalidacionExportacion,
       expiracionExportacion: resultadoExpiracionExportacion,
       limpiezaExportacionCancelada: resultadoLimpiezaExportacionCancelada,
       reencoladoLeaseVencido: resultadoReencoladoLeaseVencido,
+      reconciliacionSolicitudesDerechos: resultadoReconciliacionSolicitudesDerechos,
+      expiracionSolicitudesDerechos: resultadoExpiracionSolicitudesDerechos,
+      purgaSolicitudesDerechos: resultadoPurgaSolicitudesDerechos,
     });
   } catch (err) {
     logError("api/internal/jobs/run", err);

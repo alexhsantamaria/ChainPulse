@@ -8,6 +8,11 @@ vi.mock("@/infra/kpis/otifProveedor/persistir", () => ({
   confirmarObservacionOtifProveedor: (...args: unknown[]) => confirmarMock(...args),
 }));
 
+const registrarAuditoriaMock = vi.fn().mockResolvedValue(undefined);
+vi.mock("@/infra/auditoria/registrarAuditoria", () => ({
+  registrarAuditoria: (...args: unknown[]) => registrarAuditoriaMock(...args),
+}));
+
 const SESION_ADMIN = { usuarioId: "usuario-1", empresaId: "empresa-1", rol: "ADMINISTRADOR", email: "a@b.com" };
 const PAYLOAD = {
   modo: "manual",
@@ -114,5 +119,25 @@ describe("POST /otif-proveedor/observaciones/confirmar -- caso valido", () => {
     expect(json.resultados).toHaveLength(1);
     expect(JSON.stringify(json)).not.toContain("empresaId");
     expect(JSON.stringify(json)).not.toContain("definicionKpiId");
+
+    // S8-05 -- auditoria transversal: una fila por observacion confirmada.
+    expect(registrarAuditoriaMock).toHaveBeenCalledTimes(1);
+    expect(registrarAuditoriaMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        empresaId: "empresa-1",
+        usuarioId: "usuario-1",
+        accion: "OBSERVACION_KPI_CONFIRMADA",
+        entidadTipo: "ObservacionKpi",
+        entidadId: "obs-1",
+        detalle: { kpi: "OTIF_PROVEEDOR", proveedorAlias: "Proveedor A" },
+      }),
+    );
+  });
+
+  it("S8-05 -- un error nunca registra auditoria (solo se audita el exito)", async () => {
+    confirmarMock.mockResolvedValue({ ok: false, error: "CADENA_INEXISTENTE" });
+    const { POST } = await import("../route");
+    await POST(construirRequest(PAYLOAD));
+    expect(registrarAuditoriaMock).not.toHaveBeenCalled();
   });
 });
