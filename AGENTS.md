@@ -3,6 +3,29 @@
 Estas reglas aplican a todo el repositorio ChainPulse y prevalecen sobre
 suposiciones basadas únicamente en la forma de una ruta local.
 
+## Carta Fundacional del proyecto — consulta obligatoria
+
+- Antes de iniciar cualquier tarea de desarrollo (funcional, técnica,
+  arquitectónica o comercial), leer primero `docs/PROJECT_CHARTER.md`. Define
+  el propósito, los principios no negociables, el alcance actualmente
+  autorizado (Incrementos 1 a 6; el Incremento 7 queda reservado hasta
+  autorización expresa del propietario del proyecto) y la filosofía de
+  desarrollo del proyecto.
+- Ningún agente puede modificar unilateralmente los objetivos estratégicos de
+  la carta ni ampliar el alcance autorizado. Un cambio a la carta misma, o
+  cualquier decisión que la contradiga, requiere aprobación expresa de Alex
+  Santamaría, igual que cualquier otro cambio relevante de arquitectura,
+  metodología o alcance.
+
+## Mandato de integración funcional y simplificación de UX (pendiente de autorización)
+
+- `docs/engineering/mandato-integracion-funcional-simplificacion-ux-2026-12-18.md` —
+  especificación de reorganización en 4 módulos (Mi diagnóstico/Mi cadena/Mis
+  indicadores/Mis mejoras). **Documentado, NO autorizado para implementación** —
+  su propio texto exige aprobar su compatibilidad con el cierre de los
+  Incrementos 1 a 6 antes de construir nada. No iniciar trabajo de este mandato
+  sin autorización expresa y separada de Alex Santamaría.
+
 ## Repositorio autoritativo para el trabajo cotidiano
 
 - El repositorio del Mac es la ubicación autoritativa para leer y escribir
