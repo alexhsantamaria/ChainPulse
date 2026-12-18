@@ -26,10 +26,11 @@ import {
 } from "@/infra/investigacion/exportacionMantenimiento";
 import { ClienteAlmacenamientoExportacionR2 } from "@/infra/investigacion/almacenamientoExportacion";
 import {
+  despacharSolicitudesDerechos,
   reconciliarSolicitudesDerechosAgotadas,
   expirarSolicitudesDerechosVencidas,
   purgarSolicitudesDerechosSegunRetencion,
-} from "@/infra/rf24/mantenimientoSolicitudesDerechos";
+} from "@/infra/rf24/despachoSolicitudDerechos";
 import { prisma } from "@/infra/prisma/client";
 import { logError } from "@/infra/log";
 
@@ -158,44 +159,50 @@ export async function GET(request: Request) {
       logError("api/internal/jobs/run (recomputoAccionPrioritaria)", err);
     }
 
-    // RF24 PR-E -- las 3 funciones SQL de mantenimiento de
-    // solicitudes_derechos (PR-A, migracion 20261022100000) nunca
-    // habian estado conectadas a ningun disparador real (ver cabecera
-    // de mantenimientoSolicitudesDerechos.ts). Orden deliberado:
-    // reconciliar (libera arriendos muertos de workers caidos) antes
-    // de expirar, y purgar siempre al final (solo actua sobre estados
-    // terminales que las dos anteriores pueden haber producido recien).
-    // Cada una en su propio try/catch, igual criterio que el resto de
-    // las piezas de esta ruta -- un fallo aislado nunca debe ocultar
-    // los resultados ya obtenidos de las demas colas/lotes.
-    let resultadoReconciliacionSolicitudesDerechos: { canceladasPorAgotamiento: number } = {
-      canceladasPorAgotamiento: 0,
+    // RF24 (derechos ARCO / Ley 29733), PR-B -- despacho del correo de
+    // confirmacion + los 3 lotes de mantenimiento (reconciliacion de
+    // workers muertos, expiracion, retencion/purga). Sin cola de pg-boss
+    // propia (ver cabecera de despachoSolicitudDerechos.ts); cada pieza
+    // en su PROPIO try/catch, mismo criterio que todo lo demas en esta
+    // ruta -- un fallo aislado de RF24 nunca debe ocultar los resultados
+    // ya obtenidos de las colas de arriba, ni al reves.
+    let resultadoDespachoDerechos: { procesados: number; enviados: number; fallidos: number } = {
+      procesados: 0,
+      enviados: 0,
+      fallidos: 0,
     };
     try {
-      resultadoReconciliacionSolicitudesDerechos = await reconciliarSolicitudesDerechosAgotadas(prisma);
+      resultadoDespachoDerechos = await despacharSolicitudesDerechos(prisma);
     } catch (err) {
-      logError("api/internal/jobs/run (reconciliacionSolicitudesDerechos)", err);
+      logError("api/internal/jobs/run (despachoDerechos)", err);
     }
 
-    let resultadoExpiracionSolicitudesDerechos: { expiradasConToken: number; expiradasSinToken: number } = {
+    let resultadoReconciliacionDerechos: { canceladas: number } = { canceladas: 0 };
+    try {
+      resultadoReconciliacionDerechos = await reconciliarSolicitudesDerechosAgotadas(prisma);
+    } catch (err) {
+      logError("api/internal/jobs/run (reconciliacionDerechos)", err);
+    }
+
+    let resultadoExpiracionDerechos: { expiradasConToken: number; expiradasSinToken: number } = {
       expiradasConToken: 0,
       expiradasSinToken: 0,
     };
     try {
-      resultadoExpiracionSolicitudesDerechos = await expirarSolicitudesDerechosVencidas(prisma);
+      resultadoExpiracionDerechos = await expirarSolicitudesDerechosVencidas(prisma);
     } catch (err) {
-      logError("api/internal/jobs/run (expiracionSolicitudesDerechos)", err);
+      logError("api/internal/jobs/run (expiracionDerechos)", err);
     }
 
-    let resultadoPurgaSolicitudesDerechos: {
-      secretosPurgados: number;
-      filasEliminadas: number;
-      intentosDescartadosPurgados: number;
-    } = { secretosPurgados: 0, filasEliminadas: 0, intentosDescartadosPurgados: 0 };
+    let resultadoPurgaDerechos: { secretosPurgados: number; filasEliminadas: number; intentosDescartadosPurgados: number } = {
+      secretosPurgados: 0,
+      filasEliminadas: 0,
+      intentosDescartadosPurgados: 0,
+    };
     try {
-      resultadoPurgaSolicitudesDerechos = await purgarSolicitudesDerechosSegunRetencion(prisma);
+      resultadoPurgaDerechos = await purgarSolicitudesDerechosSegunRetencion(prisma);
     } catch (err) {
-      logError("api/internal/jobs/run (purgaSolicitudesDerechos)", err);
+      logError("api/internal/jobs/run (purgaDerechos)", err);
     }
 
     return NextResponse.json({
@@ -209,9 +216,10 @@ export async function GET(request: Request) {
       expiracionExportacion: resultadoExpiracionExportacion,
       limpiezaExportacionCancelada: resultadoLimpiezaExportacionCancelada,
       reencoladoLeaseVencido: resultadoReencoladoLeaseVencido,
-      reconciliacionSolicitudesDerechos: resultadoReconciliacionSolicitudesDerechos,
-      expiracionSolicitudesDerechos: resultadoExpiracionSolicitudesDerechos,
-      purgaSolicitudesDerechos: resultadoPurgaSolicitudesDerechos,
+      despachoDerechos: resultadoDespachoDerechos,
+      reconciliacionDerechos: resultadoReconciliacionDerechos,
+      expiracionDerechos: resultadoExpiracionDerechos,
+      purgaDerechos: resultadoPurgaDerechos,
     });
   } catch (err) {
     logError("api/internal/jobs/run", err);

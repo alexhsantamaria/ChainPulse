@@ -1,9 +1,8 @@
 // Prueba unitaria -- derivacion determinista de token RF24 (HMAC-SHA256
 // versionado), fallo seguro de claves y comparacion en tiempo constante.
-// Sin Prisma ni red: corre en `npm run test`. Prueba el helper EXCLUSIVO
-// DE PRUEBA ./derivacionTokenPrueba (reubicado desde
-// src/infra/rf24/tokenDerivacion.ts -- CORRECCION Alex 2026-10-22, punto
-// 6 -- ver la cabecera de ese archivo para el porque).
+// Sin Prisma ni red: corre en `npm run test`. Prueba el modulo de
+// produccion ../tokenDerivacion (promovido desde __tests__/
+// derivacionTokenPrueba.ts en PR-B -- ver la cabecera de ese archivo).
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { randomBytes } from "node:crypto";
 import {
@@ -14,7 +13,7 @@ import {
   hashearToken,
   obtenerClaveDerivacion,
   validarClaveActivaAlArranque,
-} from "./derivacionTokenPrueba";
+} from "../tokenDerivacion";
 
 const VARIABLE_CLAVE_V1 = "RF24_TOKEN_DERIVE_KEY_V1";
 const VARIABLE_CLAVE_V2 = "RF24_TOKEN_DERIVE_KEY_V2";

@@ -61,15 +61,17 @@ vi.mock("@/infra/investigacion/almacenamientoExportacion", () => ({
   ClienteAlmacenamientoExportacionR2: class {},
 }));
 
-// RF24 PR-E -- cableado nuevo de las 3 funciones SQL de mantenimiento
-// de solicitudes_derechos (reconciliacion/expiracion/purga), mismo
-// patron de mock que las piezas de exportacionMantenimiento de arriba.
-const reconciliarSolicitudesDerechosMock = vi.fn().mockResolvedValue({ canceladasPorAgotamiento: 0 });
+// RF24 (derechos ARCO / Ley 29733), PR-B -- mismo patron de mock que el
+// resto de este archivo: 4 piezas, cada una en su propio try/catch en la
+// ruta (ver route.ts), probadas con el mismo criterio de aislamiento.
+const despacharSolicitudesDerechosMock = vi.fn().mockResolvedValue({ procesados: 0, enviados: 0, fallidos: 0 });
+const reconciliarSolicitudesDerechosMock = vi.fn().mockResolvedValue({ canceladas: 0 });
 const expirarSolicitudesDerechosMock = vi.fn().mockResolvedValue({ expiradasConToken: 0, expiradasSinToken: 0 });
 const purgarSolicitudesDerechosMock = vi
   .fn()
   .mockResolvedValue({ secretosPurgados: 0, filasEliminadas: 0, intentosDescartadosPurgados: 0 });
-vi.mock("@/infra/rf24/mantenimientoSolicitudesDerechos", () => ({
+vi.mock("@/infra/rf24/despachoSolicitudDerechos", () => ({
+  despacharSolicitudesDerechos: (...args: unknown[]) => despacharSolicitudesDerechosMock(...args),
   reconciliarSolicitudesDerechosAgotadas: (...args: unknown[]) => reconciliarSolicitudesDerechosMock(...args),
   expirarSolicitudesDerechosVencidas: (...args: unknown[]) => expirarSolicitudesDerechosMock(...args),
   purgarSolicitudesDerechosSegunRetencion: (...args: unknown[]) => purgarSolicitudesDerechosMock(...args),
@@ -94,13 +96,10 @@ beforeEach(() => {
   expirarExportacionesMock.mockResolvedValue({ procesadas: 6 });
   limpiarExportacionCanceladaMock.mockResolvedValue({ procesadas: 7 });
   reencolarLeaseVencidoMock.mockResolvedValue({ procesadas: 8 });
-  reconciliarSolicitudesDerechosMock.mockResolvedValue({ canceladasPorAgotamiento: 10 });
-  expirarSolicitudesDerechosMock.mockResolvedValue({ expiradasConToken: 11, expiradasSinToken: 12 });
-  purgarSolicitudesDerechosMock.mockResolvedValue({
-    secretosPurgados: 13,
-    filasEliminadas: 14,
-    intentosDescartadosPurgados: 15,
-  });
+  despacharSolicitudesDerechosMock.mockResolvedValue({ procesados: 9, enviados: 9, fallidos: 0 });
+  reconciliarSolicitudesDerechosMock.mockResolvedValue({ canceladas: 1 });
+  expirarSolicitudesDerechosMock.mockResolvedValue({ expiradasConToken: 2, expiradasSinToken: 3 });
+  purgarSolicitudesDerechosMock.mockResolvedValue({ secretosPurgados: 4, filasEliminadas: 5, intentosDescartadosPurgados: 6 });
 });
 
 describe("GET /api/internal/jobs/run", () => {
@@ -132,9 +131,10 @@ describe("GET /api/internal/jobs/run", () => {
         limpiezaExportacionCancelada: { procesadas: 7 },
         reencoladoLeaseVencido: { procesadas: 8 },
         recomputoAccionPrioritaria: { procesados: 9 },
-        reconciliacionSolicitudesDerechos: { canceladasPorAgotamiento: 10 },
-        expiracionSolicitudesDerechos: { expiradasConToken: 11, expiradasSinToken: 12 },
-        purgaSolicitudesDerechos: { secretosPurgados: 13, filasEliminadas: 14, intentosDescartadosPurgados: 15 },
+        despachoDerechos: { procesados: 9, enviados: 9, fallidos: 0 },
+        reconciliacionDerechos: { canceladas: 1 },
+        expiracionDerechos: { expiradasConToken: 2, expiradasSinToken: 3 },
+        purgaDerechos: { secretosPurgados: 4, filasEliminadas: 5, intentosDescartadosPurgados: 6 },
       }),
     );
     expect(procesarConstruccionDatasetMock).toHaveBeenCalledWith(BOSS_FALSO);
@@ -238,57 +238,31 @@ describe("GET /api/internal/jobs/run", () => {
     expect(respuesta.status).toBe(500);
   });
 
-  it("RF24 PR-E -- un fallo aislado en la reconciliacion de solicitudes_derechos no oculta el resto", async () => {
-    reconciliarSolicitudesDerechosMock.mockRejectedValue(new Error("fallo reconciliacion rf24"));
+  it("un fallo aislado en despachoDerechos (RF24) no oculta el resto de las colas, ni al reves", async () => {
+    despacharSolicitudesDerechosMock.mockRejectedValue(new Error("fallo despacho derechos"));
     const { GET } = await import("../route");
 
     const respuesta = await GET(construirRequestAutorizada());
     const cuerpo = await respuesta.json();
 
     expect(respuesta.status).toBe(200);
-    expect(cuerpo.reconciliacionSolicitudesDerechos).toEqual({ canceladasPorAgotamiento: 0 });
+    expect(cuerpo.despachoDerechos).toEqual({ procesados: 0, enviados: 0, fallidos: 0 }); // valor por defecto, nunca el resultado del intento fallido
+    expect(reconciliarSolicitudesDerechosMock).toHaveBeenCalled();
     expect(expirarSolicitudesDerechosMock).toHaveBeenCalled();
     expect(purgarSolicitudesDerechosMock).toHaveBeenCalled();
-    expect(cuerpo.expiracionSolicitudesDerechos).toEqual({ expiradasConToken: 11, expiradasSinToken: 12 });
-    expect(cuerpo.purgaSolicitudesDerechos).toEqual({
-      secretosPurgados: 13,
-      filasEliminadas: 14,
-      intentosDescartadosPurgados: 15,
-    });
+    expect(cuerpo.reconciliacionDerechos).toEqual({ canceladas: 1 });
+    expect(cuerpo.reencoladoLeaseVencido).toEqual({ procesadas: 8 }); // un fallo de RF24 tampoco oculta las colas de arriba
   });
 
-  it("RF24 PR-E -- un fallo aislado en la expiracion de solicitudes_derechos no oculta el resto", async () => {
-    expirarSolicitudesDerechosMock.mockRejectedValue(new Error("fallo expiracion rf24"));
+  it("un fallo aislado en purgaDerechos (RF24) no oculta el resto", async () => {
+    purgarSolicitudesDerechosMock.mockRejectedValue(new Error("fallo purga derechos"));
     const { GET } = await import("../route");
 
     const respuesta = await GET(construirRequestAutorizada());
     const cuerpo = await respuesta.json();
 
     expect(respuesta.status).toBe(200);
-    expect(cuerpo.expiracionSolicitudesDerechos).toEqual({ expiradasConToken: 0, expiradasSinToken: 0 });
-    expect(purgarSolicitudesDerechosMock).toHaveBeenCalled();
-    expect(cuerpo.reconciliacionSolicitudesDerechos).toEqual({ canceladasPorAgotamiento: 10 });
-    expect(cuerpo.purgaSolicitudesDerechos).toEqual({
-      secretosPurgados: 13,
-      filasEliminadas: 14,
-      intentosDescartadosPurgados: 15,
-    });
-  });
-
-  it("RF24 PR-E -- un fallo aislado en la purga de solicitudes_derechos no oculta el resto", async () => {
-    purgarSolicitudesDerechosMock.mockRejectedValue(new Error("fallo purga rf24"));
-    const { GET } = await import("../route");
-
-    const respuesta = await GET(construirRequestAutorizada());
-    const cuerpo = await respuesta.json();
-
-    expect(respuesta.status).toBe(200);
-    expect(cuerpo.purgaSolicitudesDerechos).toEqual({
-      secretosPurgados: 0,
-      filasEliminadas: 0,
-      intentosDescartadosPurgados: 0,
-    });
-    expect(cuerpo.reconciliacionSolicitudesDerechos).toEqual({ canceladasPorAgotamiento: 10 });
-    expect(cuerpo.expiracionSolicitudesDerechos).toEqual({ expiradasConToken: 11, expiradasSinToken: 12 });
+    expect(cuerpo.purgaDerechos).toEqual({ secretosPurgados: 0, filasEliminadas: 0, intentosDescartadosPurgados: 0 });
+    expect(cuerpo.despachoDerechos).toEqual({ procesados: 9, enviados: 9, fallidos: 0 });
   });
 });

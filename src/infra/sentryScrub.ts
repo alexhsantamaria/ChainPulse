@@ -25,6 +25,19 @@ const CAMPOS_SENSIBLES = new Set([
   "huellaOrigen",
   "huellaOrigenHash",
   "descripcionLibre",
+  // RF24 (derechos ARCO / Ley 29733), PR-B -- v5 Seccion 4 + addenda-2-
+  // cierre-v5 Seccion 3 ("tokenKeyVersion se declara explicitamente NO
+  // sensible... sin ambiguedad con token/tokenHash, que si estan en
+  // CAMPOS_SENSIBLES"): el token en claro nunca deberia llegar a un evento
+  // de Sentry, pero se redacta igual por defensa en profundidad; idem
+  // tokenHash (busqueda, no secreto reversible, pero igual se trata como
+  // sensible por el mismo criterio que huellaOrigenHash arriba). NUNCA se
+  // agrega "evaluacionExpresV2Id"/"evaluacionId" aca -- __tests__/
+  // sentryScrub.test.ts ya documenta explicitamente ese id como "no
+  // sensible, debe sobrevivir" (una decision de diseno previa, no
+  // revisada por este PR).
+  "token",
+  "tokenHash",
 ]);
 
 const VALOR_REDACTADO = "[redactado]";
