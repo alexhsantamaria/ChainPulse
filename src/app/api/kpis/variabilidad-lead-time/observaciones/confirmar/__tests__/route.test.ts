@@ -15,6 +15,11 @@ vi.mock("@/infra/kpis/variabilidadLeadTime/persistir", () => ({
   confirmarObservacionVariabilidadLeadTime: (...args: unknown[]) => confirmarMock(...args),
 }));
 
+const registrarAuditoriaMock = vi.fn().mockResolvedValue(undefined);
+vi.mock("@/infra/auditoria/registrarAuditoria", () => ({
+  registrarAuditoria: (...args: unknown[]) => registrarAuditoriaMock(...args),
+}));
+
 const SESION_ADMIN = { usuarioId: "usuario-1", empresaId: "empresa-1", rol: "ADMINISTRADOR", email: "a@b.com" };
 const PERIODO = { periodoInicio: "2026-11-01", periodoFin: "2026-11-30" };
 
@@ -94,5 +99,24 @@ describe("POST /confirmar -- codigos de estado por tipo de error", () => {
     expect(respuesta.status).toBe(200);
     const json = await respuesta.json();
     expect(json.observacionId).toBe("obs-1");
+
+    // S8-05 -- auditoria transversal, extendida al resto del catalogo de KPI.
+    expect(registrarAuditoriaMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        empresaId: "empresa-1",
+        usuarioId: "usuario-1",
+        accion: "OBSERVACION_KPI_CONFIRMADA",
+        entidadTipo: "ObservacionKpi",
+        entidadId: "obs-1",
+        detalle: { kpi: "VARIABILIDAD_LEAD_TIME" },
+      }),
+    );
+  });
+
+  it("S8-05 -- un error nunca registra auditoria (solo se audita el exito)", async () => {
+    confirmarMock.mockResolvedValue({ ok: false, error: "CADENA_INEXISTENTE" });
+    const { POST } = await import("../route");
+    await POST(construirRequest({ modo: "manual", cadenaId: "c1", ...PERIODO, valorDesviacionDias: 1.5 }));
+    expect(registrarAuditoriaMock).not.toHaveBeenCalled();
   });
 });

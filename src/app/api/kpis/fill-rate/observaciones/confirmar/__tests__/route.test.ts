@@ -15,6 +15,11 @@ vi.mock("@/infra/kpis/fillRate/persistir", () => ({
   confirmarObservacionFillRate: (...args: unknown[]) => confirmarObservacionFillRateMock(...args),
 }));
 
+const registrarAuditoriaMock = vi.fn().mockResolvedValue(undefined);
+vi.mock("@/infra/auditoria/registrarAuditoria", () => ({
+  registrarAuditoria: (...args: unknown[]) => registrarAuditoriaMock(...args),
+}));
+
 const SESION_ADMIN = { usuarioId: "usuario-1", empresaId: "empresa-1", rol: "ADMINISTRADOR", email: "a@b.com" };
 const PAYLOAD_MANUAL = { modo: "manual", cadenaId: "c1", periodoInicio: "2026-10-01", periodoFin: "2026-10-31", numerador: 90, denominador: 100 };
 
@@ -127,5 +132,24 @@ describe("POST /confirmar -- caso valido", () => {
     expect(json.observacionId).toBe("obs-1");
 
     expect(confirmarObservacionFillRateMock).toHaveBeenCalledWith(expect.objectContaining({ modo: "manual", cadenaId: "c1" }), { empresaId: "empresa-1" });
+
+    // S8-05 -- auditoria transversal, extendida al resto del catalogo de KPI.
+    expect(registrarAuditoriaMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        empresaId: "empresa-1",
+        usuarioId: "usuario-1",
+        accion: "OBSERVACION_KPI_CONFIRMADA",
+        entidadTipo: "ObservacionKpi",
+        entidadId: "obs-1",
+        detalle: { kpi: "FILL_RATE" },
+      }),
+    );
+  });
+
+  it("S8-05 -- un error nunca registra auditoria (solo se audita el exito)", async () => {
+    confirmarObservacionFillRateMock.mockResolvedValue({ ok: false, error: "CADENA_INEXISTENTE" });
+    const { POST } = await import("../route");
+    await POST(construirRequest(PAYLOAD_MANUAL));
+    expect(registrarAuditoriaMock).not.toHaveBeenCalled();
   });
 });

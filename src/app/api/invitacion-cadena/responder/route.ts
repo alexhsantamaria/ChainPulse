@@ -14,6 +14,8 @@ import {
   compararDimensionesConexion,
 } from "@/engine/cadena/compararCadena";
 import { persistirHallazgosCadena } from "@/infra/cadena/persistirHallazgosCadena";
+import { obtenerBoss } from "@/infra/jobs/pgBoss";
+import { encolarRecomputoAccionPrioritaria } from "@/infra/jobs/recomputoAccionPrioritariaJob";
 
 const responderSchema = z.object({
   token: z.string().min(1),
@@ -207,6 +209,28 @@ export async function POST(request: Request) {
       payload.conexionCadenaId,
       resultados,
     );
+
+    // S8-03 -- encola el recomputo de AccionPrioritariaAgregada para esta
+    // cadena (singletonKey=cadenaId en encolarRecomputoAccionPrioritaria():
+    // varias respuestas seguidas de la misma cadena se deduplican, nunca
+    // encolan un job por respuesta). Best-effort y en SU PROPIO try/catch,
+    // a proposito: la respuesta del invitado YA quedo persistida arriba
+    // (persistirHallazgosCadena/RespuestaCadena) -- un fallo transitorio
+    // de pg-boss (Neon con cold-start, etc.) nunca debe convertir un
+    // guardado exitoso en un 500 para quien esta respondiendo. Si esto
+    // falla, el job de respaldo de /api/internal/jobs/run sigue sin
+    // encolarse para esta cadena hasta la proxima respuesta -- aceptable
+    // porque la fila agregada es una cache derivada, nunca la fuente de
+    // verdad (que sigue siendo HallazgoCadena).
+    try {
+      const boss = await obtenerBoss();
+      await encolarRecomputoAccionPrioritaria(boss, {
+        cadenaId: payload.cadenaId,
+        empresaId: payload.empresaId,
+      });
+    } catch (err) {
+      logError("api/invitacion-cadena/responder POST (encolarRecomputoAccionPrioritaria)", err);
+    }
   } catch (err) {
     logError("api/invitacion-cadena/responder POST", err);
     return NextResponse.json(

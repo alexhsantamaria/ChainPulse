@@ -16,6 +16,7 @@ import { confirmarObservacionOtifProveedor } from "@/infra/kpis/otifProveedor/pe
 import type { EntradaDeclaracionOtifProveedor } from "@/infra/kpis/otifProveedor/declarar";
 import { MAX_TAMANO_BODY_OTIF_PROVEEDOR_BYTES } from "@/domain/limitesDeclaracionOtifProveedor";
 import { leerCuerpoJsonLimitado } from "@/infra/http/leerCuerpoJsonLimitado";
+import { registrarAuditoria } from "@/infra/auditoria/registrarAuditoria";
 
 export const runtime = "nodejs";
 
@@ -76,6 +77,19 @@ export async function POST(request: Request) {
     const status = resultado.error === "CADENA_INEXISTENTE" ? 404 : resultado.error === "DEFINICION_KPI_NO_DISPONIBLE" ? 500 : 400;
     // Reenvia el objeto COMPLETO -- ver comentario de previsualizar/route.ts.
     return NextResponse.json(resultado, { status });
+  }
+
+  // S8-05 -- auditoria transversal: una fila por observacion confirmada
+  // (el lote puede traer varios proveedores en una sola llamada).
+  for (const r of resultado.resultados) {
+    await registrarAuditoria({
+      empresaId: sesion.empresaId,
+      usuarioId: sesion.usuarioId,
+      accion: "OBSERVACION_KPI_CONFIRMADA",
+      entidadTipo: "ObservacionKpi",
+      entidadId: r.observacionId,
+      detalle: { kpi: "OTIF_PROVEEDOR", proveedorAlias: r.proveedorAlias },
+    });
   }
 
   return NextResponse.json({ ok: true, resultados: resultado.resultados });

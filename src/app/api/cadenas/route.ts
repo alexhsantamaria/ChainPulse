@@ -16,6 +16,7 @@ import { requireSession } from "@/infra/auth/session";
 import { tenantClient } from "@/infra/prisma/tenantClient";
 import { crearCadenaCompleta } from "@/infra/mapa/crearCadenaCompleta";
 import { logError } from "@/infra/log";
+import { registrarAuditoria } from "@/infra/auditoria/registrarAuditoria";
 
 // Mismos 5 valores que PLAN-DE-TRABAJO.md (Seccion "Diseno de
 // Cadena/Nodo/ConexionCadena") -- tipoOperacion es String en el schema,
@@ -69,6 +70,20 @@ export async function POST(request: Request) {
       nodos: [],
       conexiones: [],
     });
+
+    // S8-05 -- auditoria transversal, primer conjunto conservador (ver
+    // entrega-s8-05-auditoria-transversal-2026-12-16.md). registrarAuditoria()
+    // nunca lanza (ver su docstring) -- se llama directamente, sin
+    // try/catch propio.
+    await registrarAuditoria({
+      empresaId: sesion.empresaId,
+      usuarioId: sesion.usuarioId,
+      accion: "CADENA_CREADA",
+      entidadTipo: "Cadena",
+      entidadId: resultado.cadenaId,
+      detalle: { nombre: parsed.data.nombre },
+    });
+
     return NextResponse.json({ ok: true, cadenaId: resultado.cadenaId });
   } catch (err) {
     logError("api/cadenas POST", err);

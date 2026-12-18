@@ -15,6 +15,7 @@ import { confirmarObservacionFillRate } from "@/infra/kpis/fillRate/persistir";
 import type { EntradaDeclaracionFillRate } from "@/infra/kpis/fillRate/declarar";
 import { MAX_TAMANO_BODY_FILL_RATE_BYTES } from "@/domain/limitesDeclaracionFillRate";
 import { leerCuerpoJsonLimitado } from "@/infra/http/leerCuerpoJsonLimitado";
+import { registrarAuditoria } from "@/infra/auditoria/registrarAuditoria";
 
 export const runtime = "nodejs";
 
@@ -76,6 +77,19 @@ export async function POST(request: Request) {
     const status = resultado.error === "CADENA_INEXISTENTE" ? 404 : resultado.error === "DEFINICION_KPI_NO_DISPONIBLE" ? 500 : 400;
     return NextResponse.json(resultado, { status });
   }
+
+  // S8-05 -- auditoria transversal, extendida desde el ejemplo de OTIF
+  // (entrega-s8-05-auditoria-transversal-2026-12-16.md) al resto del
+  // patron "previsualizar -> confirmar". registrarAuditoria() nunca
+  // lanza (ver su docstring) -- se llama directamente, sin try/catch.
+  await registrarAuditoria({
+    empresaId: sesion.empresaId,
+    usuarioId: sesion.usuarioId,
+    accion: "OBSERVACION_KPI_CONFIRMADA",
+    entidadTipo: "ObservacionKpi",
+    entidadId: resultado.observacionId,
+    detalle: { kpi: "FILL_RATE" },
+  });
 
   return NextResponse.json({ ok: true, resultado: resultado.resultado, observacionId: resultado.observacionId });
 }
