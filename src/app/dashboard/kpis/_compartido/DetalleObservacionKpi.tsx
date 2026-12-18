@@ -318,7 +318,7 @@ export default async function DetalleObservacionKpi({ codigo, id }: { codigo: Co
         <p className="text-sm text-slate-500">Valor</p>
         {estadoVisual === "SIN_DATOS" ? (
           <>
-            <p className="text-3xl font-semibold text-slate-400">--</p>
+            <p className="text-3xl font-semibold text-slate-600">--</p>
             <p className="mt-2 text-xs text-amber-700">
               {/* Corregido 2026-11-28 (ronda de correcciones, tras el
                   reporte de entrega): el mensaje original ("no hubo

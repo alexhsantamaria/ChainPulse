@@ -55,6 +55,7 @@ describe("GET .../importaciones/[id]", () => {
       filasDetectadas: 3,
       filasConError: 0,
       erroresMuestra: null,
+      advertencias: null,
     });
     const { GET } = await import("../route");
     const respuesta = await GET(new Request("http://localhost/api/kpis/cobertura/importaciones/import-1"), contexto("import-1"));
@@ -68,7 +69,24 @@ describe("GET .../importaciones/[id]", () => {
       filasDetectadas: 3,
       filasConError: 0,
       erroresMuestra: null,
+      advertencias: null,
     });
+  });
+
+  it("I4-17 -- CONFIRMADA con advertencias agregadas (array, posiblemente vacio) -- se devuelven tal cual, nunca se omiten", async () => {
+    importacionCsvFindUniqueMock.mockResolvedValue({
+      id: "import-1",
+      estado: "CONFIRMADA",
+      procesadaEn: new Date("2026-09-29T13:00:00.000Z"),
+      filasDetectadas: 3,
+      filasConError: 0,
+      erroresMuestra: null,
+      advertencias: ["1 fila(s) con datos incompletos (inventario o consumo faltante)."],
+    });
+    const { GET } = await import("../route");
+    const respuesta = await GET(new Request("http://localhost/api/kpis/cobertura/importaciones/import-1"), contexto("import-1"));
+    const cuerpo = await respuesta.json();
+    expect(cuerpo.advertencias).toEqual(["1 fila(s) con datos incompletos (inventario o consumo faltante)."]);
   });
 
   it("ERROR (procesadaEn nunca se setea, ver comentario en prisma/schema.prisma) -- ok:true, estado ERROR, erroresMuestra con el motivo real", async () => {

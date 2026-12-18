@@ -6,6 +6,7 @@ import { requireSessionOrRedirect } from "@/infra/auth/session";
 import { tenantClient } from "@/infra/prisma/tenantClient";
 import AbrirCicloBoton from "./AbrirCicloBoton";
 import CerrarCicloBoton from "./CerrarCicloBoton";
+import FechaLocal from "../_compartido/FechaLocal";
 
 export default async function CiclosPage() {
   // Mecanismo de revocacion de sesiones (Alex, 2026-10-03,
@@ -80,7 +81,12 @@ export default async function CiclosPage() {
             <li key={ciclo.id} className="flex items-center justify-between px-4 py-3">
               <div>
                 <p className="text-sm">
-                  Ciclo del {new Date(ciclo.abiertoEn).toLocaleDateString("es-AR")}
+                  {/* S10-09 -- abiertoEn es un instante real (@default(now())
+                      en prisma/schema.prisma), no un periodo calendario:
+                      FechaLocal (Componente de Cliente) lo traduce a la
+                      zona del navegador de quien mira, en vez de a la
+                      zona del servidor. */}
+                  Ciclo del <FechaLocal valor={ciclo.abiertoEn} locale="es-AR" />
                   {" — "}
                   <span className={ciclo.estado === "ABIERTO" ? "text-amber-600" : "text-slate-500"}>
                     {ciclo.estado === "ABIERTO" ? "abierto" : "cerrado"}

@@ -9,6 +9,7 @@ import Link from "next/link";
 import { requireSessionOrRedirect } from "@/infra/auth/session";
 import { obtenerResultadosCiclo } from "@/infra/ciclos/resultados";
 import MarcarEjecutadaBoton from "./MarcarEjecutadaBoton";
+import FechaLocal from "../../_compartido/FechaLocal";
 
 export default async function ResultadosCicloPage({ params }: { params: Promise<{ id: string }> }) {
   // Mecanismo de revocacion de sesiones (Alex, 2026-10-03,
@@ -34,9 +35,18 @@ export default async function ResultadosCicloPage({ params }: { params: Promise<
         </Link>
         <h1 className="mt-2 text-2xl font-semibold">Resultados del ciclo</h1>
         <p className="text-sm text-slate-600">
-          {datos.ciclo.cerradoEn
-            ? `Cerrado el ${new Date(datos.ciclo.cerradoEn).toLocaleDateString("es-AR")}.`
-            : "Este ciclo todavía está abierto."}
+          {datos.ciclo.cerradoEn ? (
+            <>
+              {/* S10-09 -- cerradoEn es un instante real (new Date() al
+                  cerrar el ciclo, ver infra/ciclos/cerrarCiclo.ts), no un
+                  periodo calendario: FechaLocal (Componente de Cliente)
+                  lo traduce a la zona del navegador de quien mira, en vez
+                  de a la zona del servidor. */}
+              Cerrado el <FechaLocal valor={datos.ciclo.cerradoEn} locale="es-AR" />.
+            </>
+          ) : (
+            "Este ciclo todavía está abierto."
+          )}
           {datos.ciclo.coberturaRespuesta != null &&
             ` Cobertura: ${datos.ciclo.coberturaRespuesta.toFixed(0)}%.`}
         </p>
@@ -73,7 +83,7 @@ export default async function ResultadosCicloPage({ params }: { params: Promise<
                 {r.riesgo.toFixed(0)} · Dependencia: {r.gradoDependenciaSnapshot}
               </p>
               {r.tendenciaSalud.length > 1 && (
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-slate-600">
                   Tendencia de salud: {r.tendenciaSalud.map((v) => v.toFixed(0)).join(" → ")}
                 </p>
               )}
@@ -87,11 +97,7 @@ export default async function ResultadosCicloPage({ params }: { params: Promise<
                     <MarcarEjecutadaBoton
                       cicloId={id}
                       conexionId={r.conexionId}
-                      yaEjecutada={
-                        r.recomendacionEjecutadaEn
-                          ? new Date(r.recomendacionEjecutadaEn).toLocaleDateString("es-AR")
-                          : null
-                      }
+                      yaEjecutada={r.recomendacionEjecutadaEn}
                     />
                   )}
                 </div>

@@ -310,6 +310,9 @@ export async function procesarUnaImportacionCsv({ importId, empresaId }: Payload
         filasDetectadas: filas.length,
         filasConError: erroresTotales.length,
         erroresMuestra: erroresTotales.length > 0 ? erroresTotales.slice(0, 50) : null,
+        // I4-17 -- ver el comentario de DatosFinalizacionCobertura en
+        // importar.ts.
+        advertencias: preparacion.advertencias,
       },
     );
     if (!resultado.ok) {
@@ -349,6 +352,13 @@ export async function procesarUnaImportacionCsv({ importId, empresaId }: Payload
       // valor), no el literal JSON null -- por eso Prisma.DbNull, nunca
       // Prisma.JsonNull.
       erroresMuestra: erroresTotales.length > 0 ? erroresTotales.slice(0, 50) : Prisma.DbNull,
+      // I4-17 (auditoria 2026-10-21, confirmado aun abierto 2026-12-17):
+      // preparacion.advertencias se calculaba pero se descartaba aca --
+      // nunca llegaba a persistencia ni a la UI. Siempre un array (nunca
+      // Prisma.DbNull): un array vacio ya es un valor JSON valido,
+      // distinto de "nunca se calculo" (ImportacionCsv de antes de esta
+      // migracion, con la columna en NULL real).
+      advertencias: preparacion.advertencias,
     },
   });
 }

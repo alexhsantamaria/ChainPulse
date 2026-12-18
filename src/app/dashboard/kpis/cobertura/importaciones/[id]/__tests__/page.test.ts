@@ -361,6 +361,37 @@ describe("DetalleImportacionCoberturaPage -- estados vacios (cero consultas de r
     expect(html).not.toContain("Filas válidas");
     expectCeroConsultasDeResultado(cliente);
   });
+
+  it("I4-17 -- sin advertencias agregadas (null o ausente), no muestra la seccion de advertencias", async () => {
+    const cliente = construirClienteFalso({ importacion: importacionBase({ advertencias: null }) });
+    tenantClientMock.mockReturnValue(cliente);
+    const { default: DetalleImportacionCoberturaPage } = await import("../page");
+
+    const elemento = (await DetalleImportacionCoberturaPage({ params: Promise.resolve({ id: "import-1" }) })) as ReactElement;
+    const html = renderToStaticMarkup(elemento);
+
+    expect(html).not.toContain("Advertencias del cálculo");
+  });
+
+  it("I4-17 -- con advertencias agregadas de calcularCobertura(), estado ERROR -- se muestran junto con el detalle de error (independiente del estado visual)", async () => {
+    const cliente = construirClienteFalso({
+      importacion: importacionBase({
+        estado: "ERROR",
+        procesadaEn: null,
+        erroresMuestra: [{ numeroFila: 5, error: "Unidad de consumo invalida" }],
+        advertencias: ["1 fila(s) con datos incompletos (inventario o consumo faltante)."],
+      }),
+    });
+    tenantClientMock.mockReturnValue(cliente);
+    const { default: DetalleImportacionCoberturaPage } = await import("../page");
+
+    const elemento = (await DetalleImportacionCoberturaPage({ params: Promise.resolve({ id: "import-1" }) })) as ReactElement;
+    const html = renderToStaticMarkup(elemento);
+
+    expect(html).toContain("Advertencias del cálculo");
+    expect(html).toContain("1 fila(s) con datos incompletos (inventario o consumo faltante).");
+    expectCeroConsultasDeResultado(cliente);
+  });
 });
 
 describe("DetalleImportacionCoberturaPage -- PROCESADA (consulta y muestra resultados)", () => {
@@ -377,6 +408,23 @@ describe("DetalleImportacionCoberturaPage -- PROCESADA (consulta y muestra resul
     expect(cliente.__mocks.countMock).toHaveBeenCalledTimes(1);
     expect(cliente.__mocks.aggregateMock).toHaveBeenCalledTimes(1);
     expect(cliente.__mocks.findManyMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("I4-17 -- PROCESADA con advertencias agregadas -- se muestran junto al resto del resultado", async () => {
+    const cliente = construirClienteFalso({
+      importacion: importacionBase({
+        filasDetectadas: 0,
+        advertencias: ["Sin datos suficientes para calcular cobertura en el periodo evaluado."],
+      }),
+    });
+    tenantClientMock.mockReturnValue(cliente);
+    const { default: DetalleImportacionCoberturaPage } = await import("../page");
+
+    const elemento = (await DetalleImportacionCoberturaPage({ params: Promise.resolve({ id: "import-1" }) })) as ReactElement;
+    const html = renderToStaticMarkup(elemento);
+
+    expect(html).toContain("Advertencias del cálculo");
+    expect(html).toContain("Sin datos suficientes para calcular cobertura en el periodo evaluado.");
   });
 
   it("importacion procesada con filas mixtas -- resumen correcto y filas por SKU con su estado/motivo", async () => {

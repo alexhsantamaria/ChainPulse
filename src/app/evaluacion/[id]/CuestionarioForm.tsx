@@ -280,7 +280,7 @@ export default function CuestionarioForm({ evaluacionId }: { evaluacionId: strin
         >
           Atrás
         </button>
-        <p className="text-right text-xs text-slate-400">
+        <p className="text-right text-xs text-slate-600">
           {enviando ? "Calculando tu resultado..." : "Esto refleja tu percepción individual, no un dato verificado."}
         </p>
       </div>
