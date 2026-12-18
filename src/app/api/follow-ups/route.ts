@@ -18,9 +18,9 @@ import { crearSeguimientoPreguntaSchema } from "@/domain/investigacion/seguimien
 import { registrarSeguimientoPreguntaSugerida } from "@/infra/investigacion/seguimientoPregunta";
 
 // Limite explicito de tamaño de cuerpo -- generoso para
-// preguntaSugeridaId (max 64) + nota (max 2000) + estadoNuevo (nombre de
-// enum corto), nunca se reserva memoria para un payload arbitrariamente
-// grande.
+// preguntaSugeridaId (max 64) + nota (max 2000) + estadoNuevo + veredicto
+// (nombres de enum cortos), nunca se reserva memoria para un payload
+// arbitrariamente grande.
 const MAX_BODY_BYTES = 10_000;
 
 export async function POST(request: Request) {
@@ -56,6 +56,7 @@ export async function POST(request: Request) {
         preguntaSugeridaId: parsedBody.data.preguntaSugeridaId,
         nota: parsedBody.data.nota,
         estadoNuevo: parsedBody.data.estadoNuevo,
+        veredicto: parsedBody.data.veredicto,
       }),
     );
 
@@ -73,6 +74,7 @@ export async function POST(request: Request) {
           preguntaSugeridaId: resultado.seguimiento.preguntaSugeridaId,
           estadoAnterior: resultado.seguimiento.estadoAnterior,
           estadoNuevo: resultado.seguimiento.estadoNuevo,
+          veredicto: resultado.seguimiento.veredicto,
           createdAt: resultado.seguimiento.createdAt,
         },
       },

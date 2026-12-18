@@ -59,5 +59,29 @@ describe("DetallePreguntaSugeridaPage", () => {
     expect(html).toContain("Confirmar transición");
     expect(html).not.toContain("eval-1");
     expect(html).not.toMatch(/evaluaci[oó]n de origen/i);
+    // I6-04 (Opcion A): el boton de "incorporar al cuestionario" es
+    // EXCLUSIVO del estado APROBADA -- en RECIBIDA no debe aparecer.
+    expect(html).not.toContain("Agregar al cuestionario");
+  });
+
+  it("12. pregunta APROBADA -- renderiza ademas el boton de incorporar al cuestionario (I6-04, Opcion A)", async () => {
+    obtenerMock.mockResolvedValue({
+      id: "preg-2",
+      texto: "¿Hay un rol que coordine devoluciones?",
+      razon: "COORDINACION",
+      rolSugerido: null,
+      decisionAyuda: null,
+      estado: "APROBADA",
+      createdAt: new Date("2026-12-13T00:00:00.000Z"),
+      estadoCambiadoEn: new Date("2026-12-14T00:00:00.000Z"),
+    });
+    const { default: DetallePreguntaSugeridaPage } = await import("../page");
+
+    const elemento = await DetallePreguntaSugeridaPage(construirParams("preg-2"));
+    const html = renderToStaticMarkup(elemento as ReactElement);
+
+    expect(html).toContain("APROBADA");
+    expect(html).toContain("Incorporar al cuestionario");
+    expect(html).toContain("Agregar al cuestionario (nuevo borrador)");
   });
 });

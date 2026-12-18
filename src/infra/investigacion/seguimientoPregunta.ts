@@ -22,7 +22,10 @@
 // transaccion goes a leer, count=0 y esta funcion NUNCA persiste un
 // seguimiento con un estadoAnterior falso (test obligatorio #9).
 import { logError } from "../log";
-import type { EstadoPreguntaSugerida } from "@/domain/investigacion/seguimientoPregunta";
+import type {
+  EstadoPreguntaSugerida,
+  VeredictoSeguimientoPregunta,
+} from "@/domain/investigacion/seguimientoPregunta";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mismo criterio que TxAccesoInvestigador: engineType="client" (ADR-0003) tipa PrismaClient/Tx como any en este entorno.
 export type TxSeguimientoPregunta = any;
@@ -32,6 +35,7 @@ export interface SeguimientoPreguntaCreado {
   readonly preguntaSugeridaId: string;
   readonly estadoAnterior: EstadoPreguntaSugerida | null;
   readonly estadoNuevo: EstadoPreguntaSugerida | null;
+  readonly veredicto: VeredictoSeguimientoPregunta | null;
   readonly createdAt: Date;
 }
 
@@ -61,6 +65,11 @@ export async function registrarSeguimientoPreguntaSugerida(
     preguntaSugeridaId: string;
     nota: string;
     estadoNuevo?: EstadoPreguntaSugerida;
+    // I6-19: eje independiente de estadoNuevo -- nunca se valida contra
+    // el estado observado de PreguntaSugerida (a diferencia de
+    // estadoNuevo, que SI se compara con estadoObservado mas abajo), se
+    // persiste tal cual lo pide el investigador.
+    veredicto?: VeredictoSeguimientoPregunta;
   },
 ): Promise<ResultadoRegistrarSeguimiento> {
   let fila: FilaPreguntaSugerida | null;
@@ -118,12 +127,14 @@ export async function registrarSeguimientoPreguntaSugerida(
         nota: params.nota,
         estadoAnterior,
         estadoNuevo: estadoNuevoAPersistir,
+        veredicto: params.veredicto ?? null,
       },
       select: {
         id: true,
         preguntaSugeridaId: true,
         estadoAnterior: true,
         estadoNuevo: true,
+        veredicto: true,
         createdAt: true,
       },
     });
