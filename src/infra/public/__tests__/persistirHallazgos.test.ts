@@ -174,3 +174,59 @@ describe("procedencia canonica de sourceQuestionIds y ruleVersion (I2-34)", () =
     expect(contextoPersistido.preguntaCodigos).toEqual(["Q-CANON-1", "Q-CANON-2", "Q-CANON-3"]);
   });
 });
+
+// Pruebas -- parametro citaCualitativaRedactada (I6-24/I6-25, 2026-12-16).
+// Ver el comentario de HallazgoExpres.citaCualitativaRedactada en
+// prisma/schema.prisma: se completa en UNA SOLA fila por evaluacion (la
+// primera) para que el job de construccion de Investigacion, que procesa
+// HallazgoExpres fila por fila, nunca cree dos citas para la misma
+// respuesta.
+describe("persistirHallazgos -- citaCualitativaRedactada (I6-24/I6-25)", () => {
+  const FINDING_2: DiagnosticFinding = { ...FINDING, dimension: "COORDINACION" };
+  const FINDING_3: DiagnosticFinding = { ...FINDING, dimension: "INTEGRACION" };
+
+  it("por defecto (parametro omitido) persiste null en todas las filas -- comportamiento historico sin cambios", async () => {
+    const { tx, creaciones } = construirTxFake();
+
+    await persistirHallazgos(tx, "eval-1", [FINDING, FINDING_2], {}, CONTEXTO);
+
+    expect(creaciones).toHaveLength(2);
+    expect(creaciones[0]?.data.citaCualitativaRedactada).toBeNull();
+    expect(creaciones[1]?.data.citaCualitativaRedactada).toBeNull();
+  });
+
+  it("con texto redactado, lo persiste UNICAMENTE en la primera fila (indice 0) -- el resto queda null", async () => {
+    const { tx, creaciones } = construirTxFake();
+
+    await persistirHallazgos(
+      tx,
+      "eval-1",
+      [FINDING, FINDING_2, FINDING_3],
+      {},
+      CONTEXTO,
+      "el proveedor no avisó a tiempo [REDACTADO]",
+    );
+
+    expect(creaciones).toHaveLength(3);
+    expect(creaciones[0]?.data.citaCualitativaRedactada).toBe("el proveedor no avisó a tiempo [REDACTADO]");
+    expect(creaciones[1]?.data.citaCualitativaRedactada).toBeNull();
+    expect(creaciones[2]?.data.citaCualitativaRedactada).toBeNull();
+  });
+
+  it("con un unico finding, la unica fila (que es la primera) recibe el texto redactado", async () => {
+    const { tx, creaciones } = construirTxFake();
+
+    await persistirHallazgos(tx, "eval-1", [FINDING], {}, CONTEXTO, "texto ya redactado");
+
+    expect(creaciones).toHaveLength(1);
+    expect(creaciones[0]?.data.citaCualitativaRedactada).toBe("texto ya redactado");
+  });
+
+  it("explicitamente null (evaluacion no respondio la pregunta de citas) persiste null, nunca un valor previo", async () => {
+    const { tx, creaciones } = construirTxFake();
+
+    await persistirHallazgos(tx, "eval-1", [FINDING], {}, CONTEXTO, null);
+
+    expect(creaciones[0]?.data.citaCualitativaRedactada).toBeNull();
+  });
+});

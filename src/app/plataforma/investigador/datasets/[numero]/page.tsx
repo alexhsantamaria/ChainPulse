@@ -20,12 +20,16 @@ import {
 } from "@/infra/investigacion/accesoInvestigador";
 import SolicitarExportacionForm from "./SolicitarExportacionForm";
 import CompararPorGrupoPanel from "./CompararPorGrupoPanel";
+import FechaLocal from "../../../_compartido/FechaLocal";
 
 const numeroParamSchema = z.coerce.number().int().positive();
 
-function formatearFecha(fecha: Date | null): string {
-  if (!fecha) return "sin fecha de publicación";
-  return new Date(fecha).toLocaleDateString("es-PE", { year: "numeric", month: "long", day: "numeric" });
+// S10-09 -- publicadoEn es un instante real, no un periodo calendario:
+// FechaLocal (Componente de Cliente) lo traduce a la zona del navegador
+// de quien mira, en vez de a la zona del servidor.
+function FechaMostrada({ fecha }: { fecha: Date | null }) {
+  if (!fecha) return <>sin fecha de publicación</>;
+  return <FechaLocal valor={fecha} locale="es-PE" opciones={{ year: "numeric", month: "long", day: "numeric" }} />;
 }
 
 export default async function DetalleDatasetInvestigadorPage({
@@ -79,10 +83,23 @@ export default async function DetalleDatasetInvestigadorPage({
             </div>
             <div>
               <dt className="text-slate-500">Publicado</dt>
-              <dd className="font-medium">{formatearFecha(datasetVersion.publicadoEn)}</dd>
+              <dd className="font-medium"><FechaMostrada fecha={datasetVersion.publicadoEn} /></dd>
             </div>
           </dl>
         </div>
+
+        {/* I6-24/I6-25 (capa 5) -- entrada a la codificacion cualitativa de
+            este dataset. Un Link simple (no un panel embebido): listar +
+            codificar citas es su propio flujo de varias pantallas, no algo
+            que quepa como un panel mas en esta pagina (a diferencia de
+            CompararPorGrupoPanel/SolicitarExportacionForm, que son
+            consultas/acciones de una sola pantalla). */}
+        <Link
+          href={`/plataforma/investigador/datasets/${datasetVersion.numero}/citas`}
+          className="w-fit rounded border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:border-slate-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
+        >
+          Ver y codificar citas cualitativas →
+        </Link>
 
         <CompararPorGrupoPanel numeroDataset={datasetVersion.numero} />
 

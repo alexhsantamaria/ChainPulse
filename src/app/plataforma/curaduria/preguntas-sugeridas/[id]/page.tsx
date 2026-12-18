@@ -14,16 +14,15 @@ import Link from "next/link";
 import { obtenerPreguntaSugeridaCuradorPorId } from "@/infra/investigacion/curaduriaPreguntaSugerida";
 import TransicionarPreguntaPanel from "./TransicionarPreguntaPanel";
 import PublicarComoPreguntaBoton from "./PublicarComoPreguntaBoton";
+import FechaLocal from "../../../_compartido/FechaLocal";
 
-function formatearFecha(fecha: Date | string | null): string {
-  if (!fecha) return "—";
-  return new Date(fecha).toLocaleString("es-PE", {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+// S10-09 -- createdAt/estadoCambiadoEn son instantes reales, no un
+// periodo calendario: FechaLocal (Componente de Cliente) los traduce a
+// la zona del navegador de quien mira, en vez de a la zona del servidor.
+// conHora porque el literal original ya mostraba hora ademas de fecha.
+function FechaMostrada({ fecha }: { fecha: Date | string | null }) {
+  if (!fecha) return <>—</>;
+  return <FechaLocal valor={fecha} locale="es-PE" conHora opciones={{ year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" }} />;
 }
 
 export default async function DetallePreguntaSugeridaPage({ params }: { params: Promise<{ id: string }> }) {
@@ -65,11 +64,11 @@ export default async function DetallePreguntaSugeridaPage({ params }: { params: 
         </div>
         <div>
           <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Creada</dt>
-          <dd className="text-sm text-slate-900">{formatearFecha(pregunta.createdAt)}</dd>
+          <dd className="text-sm text-slate-900"><FechaMostrada fecha={pregunta.createdAt} /></dd>
         </div>
         <div>
           <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Último cambio de estado</dt>
-          <dd className="text-sm text-slate-900">{formatearFecha(pregunta.estadoCambiadoEn)}</dd>
+          <dd className="text-sm text-slate-900"><FechaMostrada fecha={pregunta.estadoCambiadoEn} /></dd>
         </div>
         <div className="sm:col-span-2">
           <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Texto sugerido</dt>

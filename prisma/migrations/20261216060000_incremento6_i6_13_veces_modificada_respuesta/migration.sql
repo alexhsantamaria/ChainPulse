@@ -1,0 +1,14 @@
+-- Incremento 6, I6-13 (matriz v12 S14.2 "'No lo sé' y cambios de
+-- respuesta", mitad "cambios de respuesta", decidida por Alex via
+-- AskUserQuestion el 2026-12-16: "cualquier escritura posterior a la
+-- primera sobre la misma pregunta cuenta como cambio, sin importar si
+-- el valor difiere"): columna nueva, con DEFAULT 0, en una tabla ya
+-- existente (respuestas). Las filas ya existentes quedan en 0, que es
+-- exactamente correcto: nunca se registró ningún cambio posterior a su
+-- escritura original porque la columna no existía todavía.
+--
+-- Ningún cambio de GRANT: "respuestas" ya tiene SELECT, INSERT, UPDATE,
+-- DELETE para chainpulse_app desde 20260916170000_grants_incremento2 (la
+-- ruta POST .../answers ya hace UPDATE vía upsert desde que existe esa
+-- tabla); esta columna se escribe exactamente por esa misma vía.
+ALTER TABLE "respuestas" ADD COLUMN "vecesModificada" INTEGER NOT NULL DEFAULT 0;

@@ -18,6 +18,29 @@
 // implementacion. Pendiente de decision de Alex: si prefiere que esta
 // pregunta NO cuente como INV hasta reconciliar esta diferencia, o si
 // confirma que un orden propio sobre HallazgoCadena es aceptable.
+//
+// S8-03 (2026-12-16) -- REFACTOR DE SEPARACION DE RESPONSABILIDADES, SIN
+// CAMBIO DE REGLA DE NEGOCIO: esta pregunta se migro a leer de una tabla
+// de agregados precomputada (AccionPrioritariaAgregada, ver
+// src/infra/cadena/agregados/accionPrioritariaAgregada.ts y
+// src/infra/queries/ejecutores/accionPrioritaria.ts) en vez de hacer
+// findMany() en vivo contra HallazgoCadena en cada request -- satisface
+// el literal de S8-03 ("capa de analitica: vistas/tablas derivadas
+// separadas de OLTP") en su forma "tabla de agregados periodicos" (ver
+// microauditoria-s8-03-s8-04-s9-06-s10-04-s11-13-s12-06-2026-10-21.md).
+// Esto separa esta pieza en DOS funciones puras en vez de una:
+//   - elegirHallazgoMasUrgente(): decide CUAL hallazgo gana el orden de
+//     urgencia -- se usa en el momento de ESCRITURA (el job de recomputo,
+//     cada vez que persistirHallazgosCadena.ts cambia una fila para esa
+//     cadena), nunca en el camino de lectura de la pregunta.
+//   - ejecutarAccionPrioritaria(): formatea la RespuestaConsulta a partir
+//     del ganador YA DECIDIDO (el que esta guardado en la fila agregada)
+//     mas el total de hallazgos vigentes -- se usa en el momento de
+//     LECTURA (cargarYEjecutarAccionPrioritaria()), nunca vuelve a
+//     ordenar nada.
+// El ORDEN DE URGENCIA y el texto de la respuesta son EXACTAMENTE los
+// mismos que antes del refactor -- esto es un cambio de arquitectura
+// (donde corre el calculo), no de comportamiento observable.
 import type { RespuestaConsulta } from "@/domain/queries/tipos";
 import { construirComoComprobar, mensajeSinDatos } from "./plantillasExplicacion";
 
@@ -41,12 +64,44 @@ export interface HallazgoCadenaParaConsulta {
   createdAt: Date;
 }
 
+/**
+ * Pura -- decide cual de los hallazgos vigentes de una cadena es el mas
+ * urgente de evaluar (ver ORDEN_URGENCIA). `undefined` si `hallazgos` esta
+ * vacio. Orden total y determinista: urgencia asc, luego mas reciente
+ * primero, luego id como desempate final estable (I5-26: reproducible
+ * byte a byte independientemente de si el motor JS garantiza sort()
+ * estable).
+ *
+ * Se usa EXCLUSIVAMENTE en el momento de escritura del agregado (S8-03,
+ * ver cabecera del archivo) -- nunca en el camino de lectura de la
+ * pregunta, que lee el ganador ya decidido desde la fila precomputada.
+ */
+export function elegirHallazgoMasUrgente(
+  hallazgos: readonly HallazgoCadenaParaConsulta[],
+): HallazgoCadenaParaConsulta | undefined {
+  return [...hallazgos].sort((a, b) => {
+    const porUrgencia = ORDEN_URGENCIA[a.resultado] - ORDEN_URGENCIA[b.resultado];
+    if (porUrgencia !== 0) return porUrgencia;
+    const porFecha = b.createdAt.getTime() - a.createdAt.getTime();
+    if (porFecha !== 0) return porFecha;
+    return a.id.localeCompare(b.id);
+  })[0];
+}
+
 export interface DatosAccionPrioritaria {
-  hallazgos: readonly HallazgoCadenaParaConsulta[];
+  // El ganador ya decidido por elegirHallazgoMasUrgente() en el momento
+  // de escritura (null cuando `total` es 0 -- cadena sin hallazgos
+  // vigentes todavia). Esta funcion NUNCA vuelve a ordenar nada.
+  masUrgente: HallazgoCadenaParaConsulta | null;
+  // Total de hallazgos vigentes considerados al elegir `masUrgente` --
+  // necesario para el texto de interpretacion ("entre las N vigentes
+  // hoy"), independiente de si N es 1 o 1000.
+  total: number;
 }
 
 export function ejecutarAccionPrioritaria(datos: DatosAccionPrioritaria): RespuestaConsulta {
-  if (datos.hallazgos.length === 0) {
+  const { masUrgente, total } = datos;
+  if (total === 0 || !masUrgente) {
     return {
       ok: false,
       catalogoId: "ACCION_PRIORITARIA",
@@ -55,20 +110,6 @@ export function ejecutarAccionPrioritaria(datos: DatosAccionPrioritaria): Respue
       camposFaltantes: ["al menos un hallazgo vigente (HallazgoCadena)"],
       comoIngresarlos: "Completa las comparaciones de cadena/conexión para que el sistema registre hallazgos vigentes.",
     };
-  }
-
-  // Orden total y determinista: urgencia asc, luego mas reciente primero,
-  // luego id como desempate final estable (I5-26: reproducible byte a
-  // byte independientemente de si el motor JS garantiza sort() estable).
-  const masUrgente = [...datos.hallazgos].sort((a, b) => {
-    const porUrgencia = ORDEN_URGENCIA[a.resultado] - ORDEN_URGENCIA[b.resultado];
-    if (porUrgencia !== 0) return porUrgencia;
-    const porFecha = b.createdAt.getTime() - a.createdAt.getTime();
-    if (porFecha !== 0) return porFecha;
-    return a.id.localeCompare(b.id);
-  })[0];
-  if (!masUrgente) {
-    throw new Error("ejecutarAccionPrioritaria: hallazgos no vacio pero masUrgente es undefined (invariante rota)");
   }
 
   return {
@@ -83,7 +124,7 @@ export function ejecutarAccionPrioritaria(datos: DatosAccionPrioritaria): Respue
     denominador: null,
     calidad: { faltantes: [], cobertura: 1 },
     hecho: `Hallazgo más urgente: id=${masUrgente.id}, dimensión=${masUrgente.dimension}, resultado=${masUrgente.resultado}, registrado el ${masUrgente.createdAt.toISOString()}.`,
-    interpretacion: `Este hallazgo representa la discrepancia o falta de evidencia más urgente entre las ${datos.hallazgos.length} vigente(s) hoy, según el orden de urgencia documentado (ver fórmula).`,
+    interpretacion: `Este hallazgo representa la discrepancia o falta de evidencia más urgente entre las ${total} vigente(s) hoy, según el orden de urgencia documentado (ver fórmula).`,
     accion: `Evalúa primero el hallazgo de dimensión "${masUrgente.dimension}" (id ${masUrgente.id}).`,
     comoComprobar: construirComoComprobar(`revisa el hallazgo id ${masUrgente.id} en el mapa de la cadena.`),
     ruleVersion: "consultas-v1",

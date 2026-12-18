@@ -7,6 +7,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { fetchJsonSeguro } from "@/infra/http/fetchJsonSeguro";
+import { formatearFechaLocal } from "@/domain/fechaLocal";
 
 export default function MarcarEjecutadaBoton({
   cicloId,
@@ -15,15 +16,23 @@ export default function MarcarEjecutadaBoton({
 }: {
   cicloId: string;
   conexionId: string;
-  /** Fecha ya formateada para mostrar, o null si todavía no se marcó. */
-  yaEjecutada: string | null;
+  /** Instante real en que se marco ejecutada, o null si todavia no se
+   * marco. S10-09: se formatea ACA (no en el Componente de Servidor
+   * padre) porque este componente ya es "use client" y corre en el
+   * navegador -- toLocaleDateString usa entonces la zona de quien mira,
+   * no la del servidor. */
+  yaEjecutada: Date | string | null;
 }) {
   const router = useRouter();
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   if (yaEjecutada) {
-    return <p className="text-xs text-emerald-700">Ejecutada el {yaEjecutada}</p>;
+    return (
+      <p className="text-xs text-emerald-700">
+        Ejecutada el {formatearFechaLocal(yaEjecutada, "es-AR")}
+      </p>
+    );
   }
 
   async function marcar() {

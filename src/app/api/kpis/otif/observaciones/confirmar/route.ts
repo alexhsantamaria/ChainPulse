@@ -16,6 +16,7 @@ import { confirmarObservacionOtif } from "@/infra/kpis/otif/persistir";
 import type { EntradaDeclaracionOtif } from "@/infra/kpis/otif/declarar";
 import { MAX_TAMANO_BODY_OTIF_BYTES } from "@/domain/limitesDeclaracionOtif";
 import { leerCuerpoJsonLimitado } from "@/infra/http/leerCuerpoJsonLimitado";
+import { registrarAuditoria } from "@/infra/auditoria/registrarAuditoria";
 
 export const runtime = "nodejs";
 
@@ -88,6 +89,20 @@ export async function POST(request: Request) {
     // Reenvia el objeto COMPLETO -- ver comentario de previsualizar/route.ts.
     return NextResponse.json(resultado, { status });
   }
+
+  // S8-05 -- auditoria transversal, primer conjunto conservador (ver
+  // entrega-s8-05-auditoria-transversal-2026-12-16.md: esta es la UNICA
+  // de las 10 rutas de confirmacion de KPI instrumentada por ahora, como
+  // ejemplo representativo del patron). registrarAuditoria() nunca lanza
+  // (ver su docstring) -- se llama directamente, sin try/catch propio.
+  await registrarAuditoria({
+    empresaId: sesion.empresaId,
+    usuarioId: sesion.usuarioId,
+    accion: "OBSERVACION_KPI_CONFIRMADA",
+    entidadTipo: "ObservacionKpi",
+    entidadId: resultado.observacionId,
+    detalle: { kpi: "OTIF" },
+  });
 
   return NextResponse.json({ ok: true, resultado: resultado.resultado, observacionId: resultado.observacionId });
 }

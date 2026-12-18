@@ -63,6 +63,11 @@ export default function MetadataForm({
           disabled={!editable}
           onChange={(e) => setNotas(e.target.value)}
           rows={3}
+          // I2-22 (auditoria 2026-12-17): texto deshabilitado -- WCAG 1.4.3
+          // exime explicitamente el texto de un control de UI inactivo del
+          // requisito de contraste, a diferencia del resto de instancias de
+          // text-slate-400 que se corrigieron a text-slate-600 en esta
+          // misma ronda. No tocar este deliberadamente.
           className="rounded border border-slate-300 px-3 py-2 disabled:bg-slate-50 disabled:text-slate-400"
         />
       </label>
@@ -76,7 +81,7 @@ export default function MetadataForm({
         </button>
       )}
       {!editable && (
-        <p className="text-xs text-slate-400">
+        <p className="text-xs text-slate-600">
           Solo se puede editar la metadata de una versión en BORRADOR.
         </p>
       )}

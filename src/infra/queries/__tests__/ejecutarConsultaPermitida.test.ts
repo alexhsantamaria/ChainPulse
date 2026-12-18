@@ -42,6 +42,11 @@ function clienteBase() {
     observacionOtifProveedor: { findMany: vi.fn().mockResolvedValue([]) },
     conexionCadena: { findMany: vi.fn().mockResolvedValue([]) },
     hallazgoCadena: { findMany: vi.fn().mockResolvedValue([]) },
+    // S8-03 (2026-12-16) -- ACCION_PRIORITARIA ya no lee hallazgoCadena en
+    // vivo, lee esta fila precomputada (ver
+    // src/infra/queries/ejecutores/accionPrioritaria.ts). null por
+    // default = "sin hallazgos vigentes todavia" (misma semantica que antes).
+    accionPrioritariaAgregada: { findUnique: vi.fn().mockResolvedValue(null) },
     consultaLog: { create: vi.fn().mockResolvedValue({ id: "log-1" }) },
   };
 }
@@ -90,9 +95,13 @@ function configurarConDatos(cliente: ClienteFalso, catalogoId: CatalogoConsultaI
       break;
     }
     case "ACCION_PRIORITARIA": {
-      cliente.hallazgoCadena.findMany.mockResolvedValue([
-        { id: "h-1", dimension: "NODO_CRITICO", resultado: "DIFERENCIA", createdAt: new Date("2026-09-15") },
-      ]);
+      cliente.accionPrioritariaAgregada.findUnique.mockResolvedValue({
+        hallazgoId: "h-1",
+        dimension: "NODO_CRITICO",
+        resultado: "DIFERENCIA",
+        hallazgoCreatedAt: new Date("2026-09-15"),
+        totalHallazgos: 1,
+      });
       break;
     }
     case "CAMBIOS_ULTIMO_PULSO": {

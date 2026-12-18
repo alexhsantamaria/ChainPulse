@@ -64,6 +64,13 @@ const CSV_CON_COLUMNA_SOSPECHOSA =
   "sku,ubicacion,fecha,inventario,unidad_inv,consumo,unidad_cons,fuente consumo\n" +
   "A-001,LIMA,2026-09-24,100,unidad,10,unidad,ERP mayo\n";
 
+// I4-17 -- fila con inventario vacio (celda ""). interpretarFilaCoberturaCsv.ts
+// la interpreta como null (nunca la rechaza), asi que SI llega a
+// calcularCobertura() -- que la marca DATOS_INCOMPLETOS y agrega la
+// advertencia agregada correspondiente (src/engine/kpis/cobertura.ts).
+const CSV_DATOS_INCOMPLETOS =
+  "sku,ubicacion,fecha,inventario,unidad_inv,consumo,unidad_cons\n" + "A-001,LIMA,2026-09-24,,unidad,10,unidad\n";
+
 
 const MAPEO_CONFIRMADO = {
   sku: "sku",
@@ -289,7 +296,9 @@ describe("procesarUnaImportacionCsv", () => {
       { fechaCorteInicio: new Date("2026-09-01"), fechaCorteFin: new Date("2026-09-30"), ubicaciones: ["LIMA"] },
       expect.any(Set),
       "hash-de-la-confirmacion",
-      expect.objectContaining({ filasDetectadas: 1, filasConError: 0 }),
+      // I4-17 -- CSV_VALIDO no dispara ninguna advertencia agregada, pero
+      // el campo SIEMPRE se pasa (nunca se omite ni se descarta).
+      expect.objectContaining({ filasDetectadas: 1, filasConError: 0, advertencias: [] }),
     );
     // La finalizacion (estado=CONFIRMADA+procesadaEn) ya ocurrio DENTRO de
     // finalizarConRetiroAutorizado (mockeada aca) -- procesarUnaImportacionCsv
@@ -407,6 +416,38 @@ describe("procesarUnaImportacionCsv", () => {
           erroresMuestra: [expect.objectContaining({ numeroFila: 2, error: expect.stringContaining("SKU vacio") })],
         }),
       }),
+    );
+  });
+
+  it("CARGA_PARCIAL -- advertencias agregadas de calcularCobertura() (I4-17) se persisten, nunca se descartan", async () => {
+    const { descifrarContenido } = await import("../../../storage/cifradoObjeto");
+    (descifrarContenido as ReturnType<typeof vi.fn>).mockReturnValue(Buffer.from(CSV_DATOS_INCOMPLETOS));
+    (await import("../../../prisma/client")).prisma.definicionKpi.findUnique = vi
+      .fn()
+      .mockResolvedValue({ id: "def-1", zonaHoraria: "America/Lima" });
+    importacionCsvMock.findUnique.mockResolvedValue(importacionBase({ estrategia: "CARGA_PARCIAL" }));
+    const { procesarUnaImportacionCsv } = await import("../job");
+    await procesarUnaImportacionCsv({ importId: "import-1", empresaId: "empresa-1" });
+    expect(importacionCsvMock.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          advertencias: ["1 fila(s) con datos incompletos (inventario o consumo faltante)."],
+        }),
+      }),
+    );
+  });
+
+  it("CARGA_PARCIAL -- sin ninguna advertencia, advertencias se guarda como [] (nunca se omite el campo)", async () => {
+    const { descifrarContenido } = await import("../../../storage/cifradoObjeto");
+    (descifrarContenido as ReturnType<typeof vi.fn>).mockReturnValue(Buffer.from(CSV_VALIDO));
+    (await import("../../../prisma/client")).prisma.definicionKpi.findUnique = vi
+      .fn()
+      .mockResolvedValue({ id: "def-1", zonaHoraria: "America/Lima" });
+    importacionCsvMock.findUnique.mockResolvedValue(importacionBase({ estrategia: "CARGA_PARCIAL" }));
+    const { procesarUnaImportacionCsv } = await import("../job");
+    await procesarUnaImportacionCsv({ importId: "import-1", empresaId: "empresa-1" });
+    expect(importacionCsvMock.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ advertencias: [] }) }),
     );
   });
 

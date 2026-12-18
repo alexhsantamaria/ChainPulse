@@ -14,6 +14,7 @@ import { confirmarObservacionStockout } from "@/infra/kpis/stockout/persistir";
 import type { EntradaDeclaracionStockout } from "@/infra/kpis/stockout/declarar";
 import { MAX_TAMANO_BODY_STOCKOUT_BYTES } from "@/domain/limitesDeclaracionStockout";
 import { leerCuerpoJsonLimitado } from "@/infra/http/leerCuerpoJsonLimitado";
+import { registrarAuditoria } from "@/infra/auditoria/registrarAuditoria";
 
 export const runtime = "nodejs";
 
@@ -60,6 +61,16 @@ export async function POST(request: Request) {
       resultado.error === "CADENA_INEXISTENTE" ? 404 : resultado.error === "DEFINICION_KPI_NO_DISPONIBLE" ? 500 : 400;
     return NextResponse.json(resultado, { status });
   }
+
+  // S8-05 -- auditoria transversal, extendida desde el ejemplo de OTIF.
+  await registrarAuditoria({
+    empresaId: sesion.empresaId,
+    usuarioId: sesion.usuarioId,
+    accion: "OBSERVACION_KPI_CONFIRMADA",
+    entidadTipo: "ObservacionKpi",
+    entidadId: resultado.observacionId,
+    detalle: { kpi: "STOCKOUT" },
+  });
 
   return NextResponse.json({
     ok: true,

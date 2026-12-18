@@ -299,6 +299,7 @@ export default async function DetalleImportacionCoberturaPage({ params }: { para
       filasDetectadas: true,
       filasConError: true,
       erroresMuestra: true,
+      advertencias: true,
       periodoReferenciaConsumoInicio: true,
       periodoReferenciaConsumoFin: true,
       cadena: { select: { nombre: true } },
@@ -436,6 +437,24 @@ export default async function DetalleImportacionCoberturaPage({ params }: { para
         <p className="mt-1 text-xs text-slate-500">Unidad: {importacion.definicionKpi.unidad}</p>
       </div>
 
+      {/* I4-17 (auditoria 2026-10-21, confirmado aun abierto 2026-12-17):
+          calcularCobertura() ya calculaba estas advertencias agregadas
+          (ej. "N fila(s) con datos incompletos") pero job.ts nunca las
+          persistia -- no habia ningun punto de la UI que pudiera
+          mostrarlas. Independiente del estado visual de la importacion
+          (se muestra aunque CON_ERRORES, mientras haya advertencias
+          agregadas que mostrar junto al detalle de errores de arriba). */}
+      {Array.isArray(importacion.advertencias) && importacion.advertencias.length > 0 && (
+        <div className="rounded border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+          <p className="font-medium">Advertencias del cálculo</p>
+          <ul className="mt-2 list-inside list-disc">
+            {(importacion.advertencias as string[]).map((advertencia, indice) => (
+              <li key={indice}>{advertencia}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {estadoVisualImportacion === "CON_ERRORES" && (
         <div className="rounded border border-red-200 bg-red-50 p-4 text-sm text-red-800">
           <p className="font-medium">La importación terminó en error -- no hay filas de resultado para mostrar.</p>
@@ -502,7 +521,7 @@ export default async function DetalleImportacionCoberturaPage({ params }: { para
             <div className="rounded border border-slate-200 p-4">
               <p className="text-xs text-slate-500">Filas válidas</p>
               <p className="text-lg font-semibold text-emerald-700">{resultado.resumen.valor + resultado.resumen.ceroReal}</p>
-              <p className="text-xs text-slate-400">({resultado.resumen.ceroReal} en 0 días reales)</p>
+              <p className="text-xs text-slate-600">({resultado.resumen.ceroReal} en 0 días reales)</p>
             </div>
             <div className="rounded border border-slate-200 p-4">
               <p className="text-xs text-slate-500">Sin datos</p>
@@ -630,7 +649,7 @@ export default async function DetalleImportacionCoberturaPage({ params }: { para
                             {(analisisCobertura.variacionTasaSinDatos.deltaAbsoluto * 100).toFixed(1)} puntos
                           </span>
                         </div>
-                        <p className="mt-1 text-xs text-slate-400">
+                        <p className="mt-1 text-xs text-slate-600">
                           Conteos actuales (contexto, no decide la dirección): {resultado.resumen.conErrores} con errores ·{" "}
                           {resultado.resumen.valor + resultado.resumen.ceroReal} válidas · {resultado.resumen.sinDatos} sin
                           datos sobre {resultado.resumen.total} filas en total.

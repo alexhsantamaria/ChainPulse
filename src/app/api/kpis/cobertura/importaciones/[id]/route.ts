@@ -37,6 +37,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
       filasDetectadas: true,
       filasConError: true,
       erroresMuestra: true,
+      advertencias: true,
     },
   });
   if (!importacion) {
@@ -54,5 +55,11 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
     // se castea al shape real que job.ts/marcarError() escriben (ver
     // erroresMuestra en job.ts).
     erroresMuestra: importacion.erroresMuestra as Array<{ numeroFila?: number; error: string }> | null,
+    // I4-17 -- advertencias agregadas de calcularCobertura(), ver el
+    // comentario de la columna en prisma/schema.prisma. null para
+    // ImportacionCsv confirmadas antes de esta columna, [] si la corrida
+    // no tuvo ninguna advertencia -- ambos casos distintos, nunca
+    // tratados igual.
+    advertencias: importacion.advertencias as string[] | null,
   });
 }

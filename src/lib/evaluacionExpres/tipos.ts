@@ -25,6 +25,7 @@ export interface ContextoEvaluacion {
   subsector?: string;
   rangoTamano?: string;
   rolParticipante?: string;
+  cargo?: string;
   productoServicio: string;
   tipoOperacion: string;
   periodoInicio?: string;

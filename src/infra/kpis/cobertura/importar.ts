@@ -308,6 +308,13 @@ export interface DatosFinalizacionCobertura {
   filasDetectadas: number;
   filasConError: number;
   erroresMuestra: Array<{ numeroFila: number; error: string }> | null;
+  // I4-17: advertencias agregadas de calcularCobertura() (via
+  // prepararFilasCoberturaParaImportar().advertencias) -- siempre un
+  // array (posiblemente vacio), nunca null: a diferencia de
+  // erroresMuestra, "sin advertencias" y "no se calculo" no necesitan
+  // distinguirse aca (quien llama siempre paso por calcularCobertura
+  // antes de llegar a este punto).
+  advertencias: string[];
 }
 
 export type ResultadoFinalizacionConRetiro =
@@ -458,6 +465,11 @@ export async function procesarFinalizacionConRetiroAutorizado(
       // ORM) -- la traduccion a la semantica de Prisma pasa SOLO aca, en
       // el borde de persistencia.
       erroresMuestra: datosFinalizacion.erroresMuestra ?? Prisma.DbNull,
+      // I4-17 -- siempre un array (nunca Prisma.DbNull aca: a diferencia
+      // de erroresMuestra, un array vacio YA es un valor JSON valido y
+      // distinto de "nunca se calculo", ver el comentario de la
+      // interfaz).
+      advertencias: datosFinalizacion.advertencias,
     },
   });
 

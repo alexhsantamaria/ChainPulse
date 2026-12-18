@@ -113,3 +113,84 @@ describe("POST /complete -- I2-34: siempre Macro puro, aun con detalleDesbloquea
     expectMacroPuro(body.hallazgos);
   });
 });
+
+// I6-24/I6-25 (2026-12-16) -- esta ruta es el UNICO lugar del sistema
+// donde coexisten el texto libre de la pregunta de citas cualitativas y
+// los valores identificables de la evaluacion: aqui se redacta, nunca mas
+// adelante. Usa redactarTextoCita y extraerCitaCualitativaPendiente REALES
+// (sin mockear) para probar la cadena completa con el codigo de
+// produccion, no una reimplementacion en la prueba.
+describe("POST /complete -- I6-24/I6-25: redaccion de la cita cualitativa antes de persistir", () => {
+  const PREGUNTA_CITA = { id: "pv-q8", codigo: "Q8-cualitativo" };
+
+  it("con la pregunta respondida, redacta el texto usando los valores identificables de ESTA evaluacion y lo pasa como 6to parametro a persistirHallazgos", async () => {
+    findUniqueMock.mockResolvedValue({
+      cuestionarioVersion: { preguntas: [PREGUNTA_CITA] },
+      respuestas: [{ preguntaVersionId: "pv-q8", contextoLibre: "El proveedor Acme Corp no avisó a tiempo" }],
+      hallazgos: [],
+      detalleDesbloqueado: false,
+      periodoInicio: new Date("2026-10-01T00:00:00.000Z"),
+      empresaNombre: "Acme Corp",
+      nombreCompleto: null,
+      correo: null,
+      telefono: null,
+    });
+    construirRespuestasV2Mock.mockReturnValue({ respuestasV2: [], respuestaIdPorCodigo: {}, preguntasFaltantes: [] });
+    calcularDiagnosticoV2Mock.mockReturnValue([]);
+    transactionMock.mockImplementation(async (fn: (tx: unknown) => unknown) => fn({}));
+    persistirHallazgosMock.mockResolvedValue([]);
+
+    const { POST } = await import("../route");
+    await POST(construirRequest(), { params: Promise.resolve({ id: "e1" }) });
+
+    expect(persistirHallazgosMock).toHaveBeenCalledTimes(1);
+    const sextoArgumento = persistirHallazgosMock.mock.calls[0]![5];
+    expect(sextoArgumento).toBe("El proveedor [REDACTADO] no avisó a tiempo");
+    // Nunca el texto original ni el nombre de la empresa, sin redactar, en
+    // el valor que se pasa a persistencia.
+    expect(sextoArgumento).not.toContain("Acme Corp");
+  });
+
+  it("sin pregunta de citas en el cuestionario, pasa null como 6to parametro (comportamiento historico sin cambios)", async () => {
+    findUniqueMock.mockResolvedValue({
+      cuestionarioVersion: { preguntas: [] },
+      respuestas: [],
+      hallazgos: [],
+      detalleDesbloqueado: false,
+      periodoInicio: new Date("2026-10-01T00:00:00.000Z"),
+    });
+    construirRespuestasV2Mock.mockReturnValue({ respuestasV2: [], respuestaIdPorCodigo: {}, preguntasFaltantes: [] });
+    calcularDiagnosticoV2Mock.mockReturnValue([]);
+    transactionMock.mockImplementation(async (fn: (tx: unknown) => unknown) => fn({}));
+    persistirHallazgosMock.mockResolvedValue([]);
+
+    const { POST } = await import("../route");
+    await POST(construirRequest(), { params: Promise.resolve({ id: "e1" }) });
+
+    expect(persistirHallazgosMock.mock.calls[0]![5]).toBeNull();
+  });
+
+  it("pregunta respondida pero sin ningun valor identificable en la evaluacion (todos null) -- redacta igual (patrones genericos: email/URL/telefono), nunca lanza", async () => {
+    findUniqueMock.mockResolvedValue({
+      cuestionarioVersion: { preguntas: [PREGUNTA_CITA] },
+      respuestas: [{ preguntaVersionId: "pv-q8", contextoLibre: "retraso de dos semanas sin explicacion" }],
+      hallazgos: [],
+      detalleDesbloqueado: false,
+      periodoInicio: new Date("2026-10-01T00:00:00.000Z"),
+      empresaNombre: null,
+      nombreCompleto: null,
+      correo: null,
+      telefono: null,
+    });
+    construirRespuestasV2Mock.mockReturnValue({ respuestasV2: [], respuestaIdPorCodigo: {}, preguntasFaltantes: [] });
+    calcularDiagnosticoV2Mock.mockReturnValue([]);
+    transactionMock.mockImplementation(async (fn: (tx: unknown) => unknown) => fn({}));
+    persistirHallazgosMock.mockResolvedValue([]);
+
+    const { POST } = await import("../route");
+    const respuesta = await POST(construirRequest(), { params: Promise.resolve({ id: "e1" }) });
+
+    expect(respuesta.status).toBe(200);
+    expect(persistirHallazgosMock.mock.calls[0]![5]).toBe("retraso de dos semanas sin explicacion");
+  });
+});

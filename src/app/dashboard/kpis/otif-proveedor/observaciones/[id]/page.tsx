@@ -107,7 +107,7 @@ export default async function DetalleObservacionOtifProveedorPage({ params }: { 
         <p className="text-sm text-slate-500">Valor</p>
         {estadoVisual === "SIN_DATOS" ? (
           <>
-            <p className="text-3xl font-semibold text-slate-400">--</p>
+            <p className="text-3xl font-semibold text-slate-600">--</p>
             <p className="mt-2 text-xs text-amber-700">
               Sin datos suficientes: no hubo ninguna fila evaluable al confirmar esta observación. No es un valor de
               cero -- es la ausencia de un resultado calculable.

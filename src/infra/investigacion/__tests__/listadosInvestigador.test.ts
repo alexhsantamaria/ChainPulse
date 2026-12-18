@@ -8,7 +8,12 @@ import { describe, expect, it, vi } from "vitest";
 // que basta con que el import no reviente.
 vi.mock("../../prisma/client", () => ({ prisma: {} }));
 
-import { listarDatasetVersionesPublicadas, listarSolicitudesExportacionInvestigador } from "../listadosInvestigador";
+import {
+  listarDatasetVersionesPublicadas,
+  listarSolicitudesExportacionInvestigador,
+  listarPreguntasSugeridasAprobadas,
+  obtenerPreguntaSugeridaAprobadaPorId,
+} from "../listadosInvestigador";
 
 describe("listarDatasetVersionesPublicadas", () => {
   it("filtra por estado PUBLICADO y pide el shape cerrado, mas reciente primero", async () => {
@@ -87,5 +92,98 @@ describe("listarSolicitudesExportacionInvestigador", () => {
     const resultado = await listarSolicitudesExportacionInvestigador("investigador-3", cliente);
 
     expect(resultado).toEqual([]);
+  });
+});
+
+describe("listarPreguntasSugeridasAprobadas", () => {
+  it("filtra por estado APROBADA y pide el shape cerrado, mas reciente primero", async () => {
+    const findMany = vi.fn().mockResolvedValue([
+      {
+        id: "preg-1",
+        texto: "¿Y el transporte interno?",
+        razon: "GAP_COBERTURA",
+        rolSugerido: "LOGISTICA",
+        decisionAyuda: null,
+        createdAt: new Date("2026-12-01"),
+        estadoCambiadoEn: new Date("2026-12-02"),
+      },
+    ]);
+    const cliente = { preguntaSugerida: { findMany } } as never;
+
+    const resultado = await listarPreguntasSugeridasAprobadas(cliente);
+
+    expect(findMany).toHaveBeenCalledWith({
+      where: { estado: "APROBADA" },
+      select: {
+        id: true,
+        texto: true,
+        razon: true,
+        rolSugerido: true,
+        decisionAyuda: true,
+        createdAt: true,
+        estadoCambiadoEn: true,
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    });
+    expect(resultado).toHaveLength(1);
+    expect(resultado[0]!.id).toBe("preg-1");
+  });
+
+  it("sin ninguna PreguntaSugerida APROBADA -- lista vacia, nunca lanza", async () => {
+    const findMany = vi.fn().mockResolvedValue([]);
+    const cliente = { preguntaSugerida: { findMany } } as never;
+
+    const resultado = await listarPreguntasSugeridasAprobadas(cliente);
+
+    expect(resultado).toEqual([]);
+  });
+});
+
+describe("obtenerPreguntaSugeridaAprobadaPorId", () => {
+  it("fila en estado APROBADA -- se filtra tambien por estado en el where, no solo por id", async () => {
+    const findUnique = vi.fn().mockResolvedValue({
+      id: "preg-1",
+      texto: "¿Y el transporte interno?",
+      razon: "GAP_COBERTURA",
+      rolSugerido: null,
+      decisionAyuda: null,
+      createdAt: new Date("2026-12-01"),
+      estadoCambiadoEn: null,
+    });
+    const cliente = { preguntaSugerida: { findUnique } } as never;
+
+    const resultado = await obtenerPreguntaSugeridaAprobadaPorId("preg-1", cliente);
+
+    expect(findUnique).toHaveBeenCalledWith({
+      where: { id: "preg-1", estado: "APROBADA" },
+      select: {
+        id: true,
+        texto: true,
+        razon: true,
+        rolSugerido: true,
+        decisionAyuda: true,
+        createdAt: true,
+        estadoCambiadoEn: true,
+      },
+    });
+    expect(resultado?.id).toBe("preg-1");
+  });
+
+  it("fila inexistente (o en otro estado, filtrada por el where) -- null, nunca lanza", async () => {
+    const findUnique = vi.fn().mockResolvedValue(null);
+    const cliente = { preguntaSugerida: { findUnique } } as never;
+
+    const resultado = await obtenerPreguntaSugeridaAprobadaPorId("preg-rechazada", cliente);
+
+    expect(resultado).toBeNull();
+  });
+
+  it("id con formato invalido a nivel de driver -- null (mismo fail-closed que el resto del modulo), nunca propaga la excepcion", async () => {
+    const findUnique = vi.fn().mockRejectedValue(new Error("invalid input syntax"));
+    const cliente = { preguntaSugerida: { findUnique } } as never;
+
+    const resultado = await obtenerPreguntaSugeridaAprobadaPorId("id-con-formato-raro", cliente);
+
+    expect(resultado).toBeNull();
   });
 });

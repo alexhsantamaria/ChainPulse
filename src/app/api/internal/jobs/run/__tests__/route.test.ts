@@ -26,6 +26,13 @@ vi.mock("@/infra/kpis/cobertura/job", () => ({
   procesarImportacionesCsv: (...args: unknown[]) => procesarImportacionesCsvMock(...args),
 }));
 
+// S8-03 -- cola de recomputo de AccionPrioritariaAgregada, mismo patron
+// de mock que las demas colas de respaldo.
+const procesarRecomputoAccionPrioritariaMock = vi.fn().mockResolvedValue({ procesados: 0 });
+vi.mock("@/infra/jobs/recomputoAccionPrioritariaJob", () => ({
+  procesarRecomputoAccionPrioritaria: (...args: unknown[]) => procesarRecomputoAccionPrioritariaMock(...args),
+}));
+
 const procesarConstruccionDatasetMock = vi.fn().mockResolvedValue({ procesados: 0 });
 vi.mock("@/infra/investigacion/construccionDatasetJob", () => ({
   procesarConstruccionDataset: (...args: unknown[]) => procesarConstruccionDatasetMock(...args),
@@ -54,6 +61,20 @@ vi.mock("@/infra/investigacion/almacenamientoExportacion", () => ({
   ClienteAlmacenamientoExportacionR2: class {},
 }));
 
+// RF24 PR-E -- cableado nuevo de las 3 funciones SQL de mantenimiento
+// de solicitudes_derechos (reconciliacion/expiracion/purga), mismo
+// patron de mock que las piezas de exportacionMantenimiento de arriba.
+const reconciliarSolicitudesDerechosMock = vi.fn().mockResolvedValue({ canceladasPorAgotamiento: 0 });
+const expirarSolicitudesDerechosMock = vi.fn().mockResolvedValue({ expiradasConToken: 0, expiradasSinToken: 0 });
+const purgarSolicitudesDerechosMock = vi
+  .fn()
+  .mockResolvedValue({ secretosPurgados: 0, filasEliminadas: 0, intentosDescartadosPurgados: 0 });
+vi.mock("@/infra/rf24/mantenimientoSolicitudesDerechos", () => ({
+  reconciliarSolicitudesDerechosAgotadas: (...args: unknown[]) => reconciliarSolicitudesDerechosMock(...args),
+  expirarSolicitudesDerechosVencidas: (...args: unknown[]) => expirarSolicitudesDerechosMock(...args),
+  purgarSolicitudesDerechosSegunRetencion: (...args: unknown[]) => purgarSolicitudesDerechosMock(...args),
+}));
+
 function construirRequestAutorizada(): Request {
   return new Request("https://plataforma.example.com/api/internal/jobs/run", {
     headers: { authorization: "Bearer secreto-de-prueba" },
@@ -66,12 +87,20 @@ beforeEach(() => {
   encolarPurgaMock.mockResolvedValue(undefined);
   procesarPurgaMock.mockResolvedValue({ purgados: 3 });
   procesarImportacionesCsvMock.mockResolvedValue({ procesados: 1 });
+  procesarRecomputoAccionPrioritariaMock.mockResolvedValue({ procesados: 9 });
   procesarConstruccionDatasetMock.mockResolvedValue({ procesados: 2 });
   procesarGeneracionExportacionMock.mockResolvedValue({ procesados: 4 });
   invalidarExportacionesMock.mockResolvedValue({ procesadas: 5 });
   expirarExportacionesMock.mockResolvedValue({ procesadas: 6 });
   limpiarExportacionCanceladaMock.mockResolvedValue({ procesadas: 7 });
   reencolarLeaseVencidoMock.mockResolvedValue({ procesadas: 8 });
+  reconciliarSolicitudesDerechosMock.mockResolvedValue({ canceladasPorAgotamiento: 10 });
+  expirarSolicitudesDerechosMock.mockResolvedValue({ expiradasConToken: 11, expiradasSinToken: 12 });
+  purgarSolicitudesDerechosMock.mockResolvedValue({
+    secretosPurgados: 13,
+    filasEliminadas: 14,
+    intentosDescartadosPurgados: 15,
+  });
 });
 
 describe("GET /api/internal/jobs/run", () => {
@@ -84,7 +113,7 @@ describe("GET /api/internal/jobs/run", () => {
     expect(obtenerBossMock).not.toHaveBeenCalled();
   });
 
-  it("#23 procesa TODAS las colas (purga, importaciones, construccion de dataset, generacion/invalidacion/expiracion de exportaciones) y agrega sus resultados", async () => {
+  it("#23 procesa TODAS las colas (purga, importaciones, construccion de dataset, generacion/invalidacion/expiracion de exportaciones, recomputo de accion prioritaria) y agrega sus resultados", async () => {
     const { GET } = await import("../route");
 
     const respuesta = await GET(construirRequestAutorizada());
@@ -102,6 +131,10 @@ describe("GET /api/internal/jobs/run", () => {
         expiracionExportacion: { procesadas: 6 },
         limpiezaExportacionCancelada: { procesadas: 7 },
         reencoladoLeaseVencido: { procesadas: 8 },
+        recomputoAccionPrioritaria: { procesados: 9 },
+        reconciliacionSolicitudesDerechos: { canceladasPorAgotamiento: 10 },
+        expiracionSolicitudesDerechos: { expiradasConToken: 11, expiradasSinToken: 12 },
+        purgaSolicitudesDerechos: { secretosPurgados: 13, filasEliminadas: 14, intentosDescartadosPurgados: 15 },
       }),
     );
     expect(procesarConstruccionDatasetMock).toHaveBeenCalledWith(BOSS_FALSO);
@@ -141,7 +174,21 @@ describe("GET /api/internal/jobs/run", () => {
     expect(cuerpo.expiracionExportacion).toEqual({ procesadas: 6 });
   });
 
-  it("un fallo aislado en generacionExportacion no interrumpe invalidacion ni expiracion (cada una en su propio try/catch)", async () => {
+  it("un fallo aislado en recomputoAccionPrioritaria (S8-03) no oculta el resto de las colas", async () => {
+    procesarRecomputoAccionPrioritariaMock.mockRejectedValue(new Error("fallo recomputo"));
+    const { GET } = await import("../route");
+
+    const respuesta = await GET(construirRequestAutorizada());
+    const cuerpo = await respuesta.json();
+
+    expect(respuesta.status).toBe(200);
+    expect(cuerpo.recomputoAccionPrioritaria).toEqual({ procesados: 0 });
+    expect(cuerpo.importacionesCsv).toEqual({ procesados: 1 });
+    expect(cuerpo.construccionDataset).toEqual({ procesados: 2 });
+    expect(cuerpo.generacionExportacion).toEqual({ procesados: 4 });
+  });
+
+    it("un fallo aislado en generacionExportacion no interrumpe invalidacion ni expiracion (cada una en su propio try/catch)", async () => {
     procesarGeneracionExportacionMock.mockRejectedValue(new Error("fallo generacion"));
     const { GET } = await import("../route");
 
@@ -189,5 +236,59 @@ describe("GET /api/internal/jobs/run", () => {
     const respuesta = await GET(construirRequestAutorizada());
 
     expect(respuesta.status).toBe(500);
+  });
+
+  it("RF24 PR-E -- un fallo aislado en la reconciliacion de solicitudes_derechos no oculta el resto", async () => {
+    reconciliarSolicitudesDerechosMock.mockRejectedValue(new Error("fallo reconciliacion rf24"));
+    const { GET } = await import("../route");
+
+    const respuesta = await GET(construirRequestAutorizada());
+    const cuerpo = await respuesta.json();
+
+    expect(respuesta.status).toBe(200);
+    expect(cuerpo.reconciliacionSolicitudesDerechos).toEqual({ canceladasPorAgotamiento: 0 });
+    expect(expirarSolicitudesDerechosMock).toHaveBeenCalled();
+    expect(purgarSolicitudesDerechosMock).toHaveBeenCalled();
+    expect(cuerpo.expiracionSolicitudesDerechos).toEqual({ expiradasConToken: 11, expiradasSinToken: 12 });
+    expect(cuerpo.purgaSolicitudesDerechos).toEqual({
+      secretosPurgados: 13,
+      filasEliminadas: 14,
+      intentosDescartadosPurgados: 15,
+    });
+  });
+
+  it("RF24 PR-E -- un fallo aislado en la expiracion de solicitudes_derechos no oculta el resto", async () => {
+    expirarSolicitudesDerechosMock.mockRejectedValue(new Error("fallo expiracion rf24"));
+    const { GET } = await import("../route");
+
+    const respuesta = await GET(construirRequestAutorizada());
+    const cuerpo = await respuesta.json();
+
+    expect(respuesta.status).toBe(200);
+    expect(cuerpo.expiracionSolicitudesDerechos).toEqual({ expiradasConToken: 0, expiradasSinToken: 0 });
+    expect(purgarSolicitudesDerechosMock).toHaveBeenCalled();
+    expect(cuerpo.reconciliacionSolicitudesDerechos).toEqual({ canceladasPorAgotamiento: 10 });
+    expect(cuerpo.purgaSolicitudesDerechos).toEqual({
+      secretosPurgados: 13,
+      filasEliminadas: 14,
+      intentosDescartadosPurgados: 15,
+    });
+  });
+
+  it("RF24 PR-E -- un fallo aislado en la purga de solicitudes_derechos no oculta el resto", async () => {
+    purgarSolicitudesDerechosMock.mockRejectedValue(new Error("fallo purga rf24"));
+    const { GET } = await import("../route");
+
+    const respuesta = await GET(construirRequestAutorizada());
+    const cuerpo = await respuesta.json();
+
+    expect(respuesta.status).toBe(200);
+    expect(cuerpo.purgaSolicitudesDerechos).toEqual({
+      secretosPurgados: 0,
+      filasEliminadas: 0,
+      intentosDescartadosPurgados: 0,
+    });
+    expect(cuerpo.reconciliacionSolicitudesDerechos).toEqual({ canceladasPorAgotamiento: 10 });
+    expect(cuerpo.expiracionSolicitudesDerechos).toEqual({ expiradasConToken: 11, expiradasSinToken: 12 });
   });
 });

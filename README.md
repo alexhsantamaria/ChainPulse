@@ -3,6 +3,8 @@
 > Trabajo de Fin de Máster — BigSchool
 > Alumno: Alex Santamaria · Repositorio: https://github.com/alexhsantamaria/ChainPulse · Producción: https://chain-pulse-steel.vercel.app
 
+> **[Carta Fundacional del proyecto](./docs/PROJECT_CHARTER.md)** — propósito, principios no negociables y alcance autorizado. Lectura obligatoria antes de cualquier cambio funcional, técnico, arquitectónico o comercial.
+
 ChainPulse es un SaaS multi-empresa de diagnóstico de cadenas de suministro: detecta dónde existe descoordinación entre los eslabones de una cadena (áreas, procesos, proveedores), identifica cuál es el eslabón más débil y recomienda qué mejorar primero, con seguimiento de avance en el tiempo.
 
 ## 1. Descripción general
@@ -128,6 +130,7 @@ En producción desde el 16 de septiembre de 2026: **https://chain-pulse-steel.ve
 
 ## 7. Documentación adicional
 
+- [`docs/PROJECT_CHARTER.md`](./docs/PROJECT_CHARTER.md) — Carta Fundacional: propósito, principios no negociables, alcance autorizado y filosofía de desarrollo.
 - [`requirements.md`](./requirements.md) — actores, requisitos funcionales/no funcionales, criterios de aceptación.
 - [`MVP-DEFINITIVO.md`](./MVP-DEFINITIVO.md) — alcance del MVP completo, incrementos 1 a 7.
 - [`PLAN-DE-TRABAJO.md`](./PLAN-DE-TRABAJO.md) — plan de trabajo detallado por incremento.

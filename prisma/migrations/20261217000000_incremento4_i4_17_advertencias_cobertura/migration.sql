@@ -1,0 +1,11 @@
+-- I4-17 (auditoria 2026-10-21, confirmado aun abierto en una verificacion
+-- de ground-truth el 2026-12-17): la logica de advertencias agregadas de
+-- calcularCobertura() (src/engine/kpis/cobertura.ts) esta implementada y
+-- probada desde Incremento 4, pero el job de procesamiento
+-- (src/infra/kpis/cobertura/job.ts) nunca las persistia -- se calculaban
+-- y se descartaban en cada corrida, sin ningun punto de la UI que
+-- pudiera mostrarlas. Columna nueva, nullable, mismo patron que
+-- "erroresMuestra" (ver 20260924040000_incremento4_kpis_bloque_b_cobertura):
+-- un array JSON de strings (agregado sobre todo el archivo, nunca por
+-- fila -- el estado por fila ya vive en "observaciones_cobertura".estado).
+ALTER TABLE "importaciones_csv" ADD COLUMN "advertencias" JSONB;

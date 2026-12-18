@@ -6,7 +6,7 @@
 // esta suite de vitest).
 import { describe, expect, it, vi } from "vitest";
 
-// pgBossBootstrapComun.ts importa las 4 constantes de nombre de cola
+// pgBossBootstrapComun.ts importa las 5 constantes de nombre de cola
 // directamente desde sus archivos reales (fuente unica de verdad, para
 // que nunca se desincronicen de las colas que de verdad usa la
 // aplicacion) -- pero esos archivos reales importan, transitivamente,
@@ -17,7 +17,7 @@ import { describe, expect, it, vi } from "vitest";
 // initialize yet" apenas se importa. Mismo patron que ya usa el resto
 // del proyecto para aislar un wrapper de pg-boss de su propia
 // orquestacion (construccionDatasetJob.test.ts mockea
-// "../construccionDataset"): se mockea cada uno de los 4 modulos para
+// "../construccionDataset"): se mockea cada uno de los 5 modulos para
 // exponer SOLO la constante, sin arrastrar a Prisma -- esto prueba la
 // logica real de pgBossBootstrapComun.ts contra los nombres de cola
 // reales, sin necesitar ninguna base de datos.
@@ -28,6 +28,9 @@ vi.mock("../../investigacion/construccionDatasetJob", () => ({
 }));
 vi.mock("../../investigacion/exportacionDatasetJob", () => ({
   COLA_GENERACION_EXPORTACION: "generar-exportacion-investigacion",
+}));
+vi.mock("../recomputoAccionPrioritariaJob", () => ({
+  COLA_RECOMPUTO_ACCION_PRIORITARIA: "recomputar-accion-prioritaria",
 }));
 
 import {
@@ -92,23 +95,24 @@ describe("diagnosticarInstalacionPgBoss", () => {
 });
 
 describe("crearColasEsperadas", () => {
-  it("crea las 4 colas, con policy=exclusive solo en las 3 que usan singletonKey", async () => {
+  it("crea las 5 colas, con policy=exclusive solo en las 4 que usan singletonKey", async () => {
     const createQueue = vi.fn().mockResolvedValue(undefined);
     await crearColasEsperadas({ createQueue });
 
-    expect(createQueue).toHaveBeenCalledTimes(4);
+    expect(createQueue).toHaveBeenCalledTimes(5);
     expect(createQueue).toHaveBeenNthCalledWith(1, "purgar-huellas-origen");
     for (const [indice, cola] of COLAS_CON_SINGLETON_KEY_POLICY_EXCLUSIVE.entries()) {
       expect(createQueue).toHaveBeenNthCalledWith(indice + 2, cola, { policy: "exclusive" });
     }
   });
 
-  it("TODAS_LAS_COLAS_ESPERADAS son exactamente las 4 colas reales del proyecto", () => {
+  it("TODAS_LAS_COLAS_ESPERADAS son exactamente las 5 colas reales del proyecto", () => {
     expect(TODAS_LAS_COLAS_ESPERADAS).toEqual([
       "purgar-huellas-origen",
       "procesar-importacion-csv",
       "construir-dataset-version",
       "generar-exportacion-investigacion",
+      "recomputar-accion-prioritaria",
     ]);
   });
 });

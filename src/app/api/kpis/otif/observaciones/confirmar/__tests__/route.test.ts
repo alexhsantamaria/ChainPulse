@@ -15,6 +15,14 @@ vi.mock("@/infra/kpis/otif/persistir", () => ({
   confirmarObservacionOtif: (...args: unknown[]) => confirmarObservacionOtifMock(...args),
 }));
 
+// S8-05 -- la ruta ahora llama a registrarAuditoria() tras confirmar;
+// mockeado entero (nunca llega a tenantClient/Prisma real), mismo
+// criterio que el resto de los mocks de este archivo.
+const registrarAuditoriaMock = vi.fn().mockResolvedValue(undefined);
+vi.mock("@/infra/auditoria/registrarAuditoria", () => ({
+  registrarAuditoria: (...args: unknown[]) => registrarAuditoriaMock(...args),
+}));
+
 const SESION_ADMIN = { usuarioId: "usuario-1", empresaId: "empresa-1", rol: "ADMINISTRADOR", email: "a@b.com" };
 const PAYLOAD_MANUAL = { modo: "manual", cadenaId: "c1", periodoInicio: "2026-10-01", periodoFin: "2026-10-31", numerador: 90, denominador: 100 };
 
@@ -25,6 +33,7 @@ function construirRequest(body: unknown): Request {
 beforeEach(() => {
   vi.clearAllMocks();
   requireAdminMock.mockResolvedValue({ sesion: SESION_ADMIN });
+  registrarAuditoriaMock.mockClear();
 });
 
 describe("POST /confirmar -- autenticacion y permisos", () => {
@@ -127,5 +136,35 @@ describe("POST /confirmar -- caso valido", () => {
     expect(json.observacionId).toBe("obs-1");
 
     expect(confirmarObservacionOtifMock).toHaveBeenCalledWith(expect.objectContaining({ modo: "manual", cadenaId: "c1" }), { empresaId: "empresa-1" });
+  });
+
+  it("S8-05 -- tras confirmar con exito, registra la auditoria con la empresaId/usuarioId de LA SESION", async () => {
+    confirmarObservacionOtifMock.mockResolvedValue({
+      ok: true,
+      resultado: { valor: 0.9, numerador: 90, denominador: 100, filasEvaluadas: 1, filasExcluidas: 0, cobertura: 1, advertencias: [], ruleVersion: "kpis-v1" },
+      observacionId: "obs-1",
+    });
+    const { POST } = await import("../route");
+
+    await POST(construirRequest(PAYLOAD_MANUAL));
+
+    expect(registrarAuditoriaMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        empresaId: "empresa-1",
+        usuarioId: "usuario-1",
+        accion: "OBSERVACION_KPI_CONFIRMADA",
+        entidadTipo: "ObservacionKpi",
+        entidadId: "obs-1",
+      }),
+    );
+  });
+
+  it("S8-05 -- un error de confirmarObservacionOtif nunca registra auditoria (solo se audita el exito)", async () => {
+    confirmarObservacionOtifMock.mockResolvedValue({ ok: false, error: "CADENA_INEXISTENTE" });
+    const { POST } = await import("../route");
+
+    await POST(construirRequest(PAYLOAD_MANUAL));
+
+    expect(registrarAuditoriaMock).not.toHaveBeenCalled();
   });
 });

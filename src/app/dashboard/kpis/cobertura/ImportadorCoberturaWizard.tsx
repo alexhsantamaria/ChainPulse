@@ -398,7 +398,7 @@ export default function ImportadorCoberturaWizard({ cadenas }: { cadenas: Cadena
           )}
           {resultadoImportId && (
             <>
-              <p className="text-xs text-slate-400">ID de importación: {resultadoImportId}</p>
+              <p className="text-xs text-slate-600">ID de importación: {resultadoImportId}</p>
               <Link
                 href={`/dashboard/kpis/cobertura/importaciones/${resultadoImportId}`}
                 className="self-start text-sm text-emerald-800 underline"

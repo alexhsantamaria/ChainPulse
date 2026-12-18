@@ -18,6 +18,14 @@ export default async function CuestionariosPage() {
         <p className="text-sm text-slate-500">
           Sesión: {sesion.usuarioId} · {sesion.rol}
         </p>
+        {sesion.rol === "ADMINISTRADOR_PLATAFORMA" && (
+          <Link
+            href="/plataforma/informe-general"
+            className="mt-1 inline-block text-sm text-slate-700 underline-offset-4 hover:underline"
+          >
+            Ver informe general de evaluaciones →
+          </Link>
+        )}
       </div>
 
       <section className="flex flex-col gap-3">
@@ -49,7 +57,7 @@ export default async function CuestionariosPage() {
                   Publicada: v{c.versionPublicada.numero}
                 </p>
               ) : (
-                <p className="mt-1 text-sm text-slate-400">Sin versión publicada</p>
+                <p className="mt-1 text-sm text-slate-600">Sin versión publicada</p>
               )}
             </Link>
           ))}

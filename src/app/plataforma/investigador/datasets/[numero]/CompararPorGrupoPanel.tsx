@@ -137,7 +137,7 @@ export default function CompararPorGrupoPanel({ numeroDataset }: { numeroDataset
                     <td className="py-1">{resultado.totalContribuciones}</td>
                   </>
                 ) : (
-                  <td colSpan={2} className="py-1 text-slate-400">
+                  <td colSpan={2} className="py-1 text-slate-600">
                     No alcanza el mínimo de organizaciones para publicarse
                   </td>
                 )}

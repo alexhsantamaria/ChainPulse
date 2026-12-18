@@ -99,7 +99,7 @@ export default function PublicarRetirarPanel({
             {cargando ? "Retirando..." : "Retirar"}
           </button>
         )}
-        {estado === "RETIRADA" && <p className="text-sm text-slate-400">Versión retirada, sin acciones.</p>}
+        {estado === "RETIRADA" && <p className="text-sm text-slate-600">Versión retirada, sin acciones.</p>}
       </div>
       {error && <p className="text-sm text-red-600">{error}</p>}
     </div>
