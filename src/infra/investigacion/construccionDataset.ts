@@ -50,6 +50,9 @@ import {
   calcularAgregadoTasaNoSe,
   serializarTasaNoSe,
   type ResultadoTasaNoSeSerializable,
+  calcularAgregadoTasaCambioRespuesta,
+  serializarTasaCambioRespuesta,
+  type ResultadoTasaCambioRespuestaSerializable,
 } from "./agregadosOperativos";
 import type { ResultadoTiemposAbandono } from "../../domain/investigacion/tiemposAbandono";
 import {
@@ -90,6 +93,10 @@ export interface MetricaConstruccion {
   readonly contribucionesAceptadas: number;
   readonly excluidasPorConsentimiento: number;
   readonly descartadasPorSnapshotInvalido: number;
+  // I6-24/I6-25 (2026-12-16) -- cuantas CitaCualitativa (PENDIENTE_REVISION)
+  // creo este job hasta ahora. Nunca cuenta publicadas/rechazadas -- eso
+  // es decision del curador, en otro momento, fuera de este job.
+  readonly citasCualitativasCreadas: number;
 }
 
 export interface ReclamoConstruccion {
@@ -132,6 +139,10 @@ export interface ManifiestoConstruccion {
   // columna es JSONB -- ver agregadosOperativos.ts.
   readonly tiemposAbandono?: ResultadoTiemposAbandono;
   readonly tasaNoSe?: ResultadoTasaNoSeSerializable;
+  // I6-13 (mitad "cambios de respuesta") -- mismo criterio que tasaNoSe
+  // de arriba: ya serializado (Map -> Record) porque esta columna es
+  // JSONB.
+  readonly tasaCambioRespuesta?: ResultadoTasaCambioRespuestaSerializable;
   // I6-15 (§14.2) -- mismo criterio que tiemposAbandono/tasaNoSe de arriba:
   // agregado independiente, calculado siempre, ya serializado (Map ->
   // Record) porque esta columna es JSONB -- ver mapaConexionesAgregado.ts.
@@ -167,6 +178,7 @@ const METRICA_VACIA: MetricaConstruccion = {
   contribucionesAceptadas: 0,
   excluidasPorConsentimiento: 0,
   descartadasPorSnapshotInvalido: 0,
+  citasCualitativasCreadas: 0,
 };
 
 /** Parseo defensivo del JSON -- un manifiesto ausente/corrupto nunca
@@ -194,6 +206,7 @@ export function parsearManifiesto(valor: unknown): ManifiestoConstruccion {
         : ANONIMIZACION_RULE_VERSION,
     tiemposAbandono: objeto.tiemposAbandono as ResultadoTiemposAbandono | undefined,
     tasaNoSe: objeto.tasaNoSe as ResultadoTasaNoSeSerializable | undefined,
+    tasaCambioRespuesta: objeto.tasaCambioRespuesta as ResultadoTasaCambioRespuestaSerializable | undefined,
     mapaConexiones: objeto.mapaConexiones as ResultadoPrevalenciaMapaConexionesSerializable | undefined,
     kpisAgregados: objeto.kpisAgregados as ResultadoKpisAgregadosSerializable | undefined,
     accionesElegidas: objeto.accionesElegidas as ResultadoPrevalenciaAccionesElegidasSerializable | undefined,
@@ -335,6 +348,12 @@ export interface FilaHallazgoExpresLote {
   readonly estadoCategoria: string | null;
   readonly ruleVersion: string;
   readonly contextoSnapshot: unknown;
+  // I6-24/I6-25 (2026-12-16): segundo campo que este pipeline lee de
+  // HallazgoExpres -- ya redactado por la ruta /complete, nunca el texto
+  // libre original (ver comentario de HallazgoExpres.citaCualitativaRedactada
+  // en prisma/schema.prisma). Presente solo en la primera fila de cada
+  // evaluacion; null en el resto.
+  readonly citaCualitativaRedactada: string | null;
   readonly createdAt: Date;
 }
 
@@ -357,7 +376,7 @@ export async function obtenerSiguienteLoteHallazgosExpres(
   const desdeFecha = checkpoint?.procesadoHastaCreatedAt ?? EPOCA;
   const desdeId = checkpoint?.procesadoHastaId ?? "";
   return tx.$queryRaw`
-    SELECT "id", "evaluacionExpresV2Id", "dimension"::text AS "dimension", "estadoCategoria", "ruleVersion", "contextoSnapshot", "createdAt"
+    SELECT "id", "evaluacionExpresV2Id", "dimension"::text AS "dimension", "estadoCategoria", "ruleVersion", "contextoSnapshot", "citaCualitativaRedactada", "createdAt"
     FROM "hallazgos_expres"
     WHERE ("createdAt", "id") > (${desdeFecha}::timestamp, ${desdeId})
     ORDER BY "createdAt" ASC, "id" ASC
@@ -475,6 +494,31 @@ export function construirContribucion(
 }
 
 // ============================================================
+// I6-24/I6-25 (2026-12-16) -- citas cualitativas. UNA cita por
+// evaluacion, nunca un agregado (a diferencia de ContribucionAInsertar).
+// ============================================================
+
+export interface CitaCualitativaAInsertar {
+  readonly datasetVersionId: string;
+  readonly textoRedactado: string;
+}
+
+/**
+ * Null si esta fila de HallazgoExpres no trae un texto de cita (el caso
+ * normal -- la mayoria de filas no son la primera de su evaluacion, y
+ * muchas evaluaciones nunca respondieron la pregunta). El texto que llega
+ * aqui YA esta redactado (ver persistirHallazgos.ts) -- esta funcion
+ * nunca redacta nada, solo decide si corresponde insertar una fila.
+ */
+export function construirCitaCualitativaAInsertar(
+  hallazgo: FilaHallazgoExpresLote,
+  datasetVersionId: string,
+): CitaCualitativaAInsertar | null {
+  if (hallazgo.citaCualitativaRedactada === null) return null;
+  return { datasetVersionId, textoRedactado: hallazgo.citaCualitativaRedactada };
+}
+
+// ============================================================
 // Procesamiento de UN lote -- inserta contribuciones + avanza el
 // checkpoint + acumula metricas, todo en la MISMA transaccion (atomicidad:
 // un fallo a mitad de este lote revierte TODO -- nunca deja contribuciones
@@ -486,6 +530,7 @@ export interface ResultadoLote {
   readonly numAceptadas: number;
   readonly numExcluidasPorConsentimiento: number;
   readonly numDescartadasPorSnapshotInvalido: number;
+  readonly numCitasCualitativasCreadas: number;
   readonly checkpointNuevo: ChequeoConstruccion | undefined;
 }
 
@@ -502,6 +547,7 @@ export async function procesarLoteConstruccion(
       numAceptadas: 0,
       numExcluidasPorConsentimiento: 0,
       numDescartadasPorSnapshotInvalido: 0,
+      numCitasCualitativasCreadas: 0,
       checkpointNuevo: manifiestoActual.checkpoint,
     };
   }
@@ -512,6 +558,7 @@ export async function procesarLoteConstruccion(
   );
 
   const aInsertar: ContribucionAInsertar[] = [];
+  const citasAInsertar: CitaCualitativaAInsertar[] = [];
   let excluidasPorConsentimiento = 0;
   let descartadasPorSnapshotInvalido = 0;
 
@@ -527,10 +574,21 @@ export async function procesarLoteConstruccion(
       continue;
     }
     aInsertar.push(construida.contribucion);
+
+    // Mismo gate de consentimiento que la contribucion de arriba -- una
+    // evaluacion sin consentimiento vigente para Investigacion no deja
+    // NINGUN rastro, ni agregado ni cita.
+    const citaConstruida = construirCitaCualitativaAInsertar(hallazgo, datasetVersionId);
+    if (citaConstruida !== null) {
+      citasAInsertar.push(citaConstruida);
+    }
   }
 
   if (aInsertar.length > 0) {
     await tx.datasetContribution.createMany({ data: aInsertar });
+  }
+  if (citasAInsertar.length > 0) {
+    await tx.citaCualitativa.createMany({ data: citasAInsertar });
   }
 
   const ultimo = lote[lote.length - 1]!;
@@ -545,6 +603,7 @@ export async function procesarLoteConstruccion(
     excluidasPorConsentimiento: manifiestoActual.metrica.excluidasPorConsentimiento + excluidasPorConsentimiento,
     descartadasPorSnapshotInvalido:
       manifiestoActual.metrica.descartadasPorSnapshotInvalido + descartadasPorSnapshotInvalido,
+    citasCualitativasCreadas: manifiestoActual.metrica.citasCualitativasCreadas + citasAInsertar.length,
   };
 
   const manifiestoNuevo: ManifiestoConstruccion = {
@@ -566,6 +625,7 @@ export async function procesarLoteConstruccion(
     numAceptadas: aInsertar.length,
     numExcluidasPorConsentimiento: excluidasPorConsentimiento,
     numDescartadasPorSnapshotInvalido: descartadasPorSnapshotInvalido,
+    numCitasCualitativasCreadas: citasAInsertar.length,
     checkpointNuevo,
   };
 }
@@ -669,6 +729,7 @@ export async function evaluarCeldasYDecidirPublicacion(
   // (o el propio Investigador revisando por que no se publico) los vea.
   const tiemposAbandono = await calcularAgregadoTiemposYAbandono(tx, ahora, umbral);
   const tasaNoSe = serializarTasaNoSe(await calcularAgregadoTasaNoSe(tx, umbral));
+  const tasaCambioRespuesta = serializarTasaCambioRespuesta(await calcularAgregadoTasaCambioRespuesta(tx, umbral));
   const mapaConexiones = serializarPrevalenciaMapaConexiones(await calcularAgregadoMapaConexiones(tx, umbral));
   const kpisAgregados = serializarAgregadoKpis(await calcularAgregadoKpisInvestigacion(tx, umbral));
   const accionesElegidas = serializarPrevalenciaAccionesElegidas(await calcularAgregadoAccionesElegidas(tx, umbral));
@@ -683,6 +744,7 @@ export async function evaluarCeldasYDecidirPublicacion(
     ruleVersionAnonimizacion: ANONIMIZACION_RULE_VERSION,
     tiemposAbandono,
     tasaNoSe,
+    tasaCambioRespuesta,
     mapaConexiones,
     kpisAgregados,
     accionesElegidas,
@@ -792,6 +854,8 @@ export async function construirODecidirPublicacion(
               manifiesto.metrica.excluidasPorConsentimiento + resultadoLote.numExcluidasPorConsentimiento,
             descartadasPorSnapshotInvalido:
               manifiesto.metrica.descartadasPorSnapshotInvalido + resultadoLote.numDescartadasPorSnapshotInvalido,
+            citasCualitativasCreadas:
+              manifiesto.metrica.citasCualitativasCreadas + resultadoLote.numCitasCualitativasCreadas,
           },
         };
       }

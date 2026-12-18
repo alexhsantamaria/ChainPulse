@@ -72,7 +72,13 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   try {
     await prisma.respuesta.upsert({
       where: { evaluacionExpresV2Id_preguntaVersionId: { evaluacionExpresV2Id: id, preguntaVersionId: pregunta.id } },
-      update: datosRespuesta,
+      // I6-13 ("cambios de respuesta", matriz v12 S14.2): la rama `update`
+      // es, por definicion, CUALQUIER escritura posterior a la primera --
+      // se incrementa `vecesModificada` siempre que se toma esta rama, sin
+      // importar si `datosRespuesta` termina siendo igual al valor
+      // anterior. La rama `create` nunca la incluye -- queda en su
+      // default 0 (la respuesta inicial no es un "cambio").
+      update: { ...datosRespuesta, vecesModificada: { increment: 1 } },
       create: { evaluacionExpresV2Id: id, preguntaVersionId: pregunta.id, ...datosRespuesta },
     });
     return NextResponse.json({ ok: true, codigoPregunta: pregunta.codigo });

@@ -54,6 +54,17 @@ export type TxAccesoInvestigador = any;
 /** Catalogo cerrado de acciones auditadas. */
 export const ACCION_CONSULTAR_DATASET = "CONSULTAR_DATASET_INVESTIGADOR";
 export const ACCION_SOLICITAR_EXPORTACION = "SOLICITAR_EXPORTACION_INVESTIGADOR";
+// I6-24/I6-25 (capa 4) -- asignar un codigo a una CitaCualitativa es una
+// escritura propia del investigador, distinta de "consultar" el
+// dataset; se audita con su propia accion en vez de reusar
+// ACCION_CONSULTAR_DATASET, para que la bitacora distinga "vio el
+// dataset" de "codifico una cita" cuando se revise mas adelante.
+export const ACCION_CODIFICAR_CITA = "CODIFICAR_CITA_INVESTIGADOR";
+// I6-25 ("casos negativos") -- marcar explícitamente que ningún código
+// del catálogo aplica a una cita es, igual que CODIFICAR_CITA, una
+// escritura propia y distinta de "consultar": su propia acción en la
+// bitácora, para no confundirla con una asignación real de código.
+export const ACCION_MARCAR_SIN_CODIGO_CITA = "MARCAR_SIN_CODIGO_CITA_INVESTIGADOR";
 
 /** Error de dominio -- se LANZA (nunca se devuelve como valor) cuando el
  * INSERT de auditoria falla dentro de la transaccion. Ver el comentario

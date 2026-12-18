@@ -1,5 +1,6 @@
 // Infraestructura -- Incremento 6 (Investigacion), PR9 (UI del
-// investigador): dos lecturas de LISTADO, puramente aditivas, que NO
+// investigador): dos lecturas de LISTADO (mas dos de I6-19, agregadas
+// 2026-12-16, ver su propio comentario mas abajo), puramente aditivas, que NO
 // existian en ningun PR anterior (PR1-PR8 solo exponen "consultar UNA
 // fila por clave ya conocida" -- GET /api/research/datasets/[version] por
 // numero, GET /api/research/exports/[id] por id -- nunca un listado).
@@ -111,4 +112,96 @@ export async function listarSolicitudesExportacionInvestigador(
     createdAt: fila.createdAt,
     datasetVersionNumero: fila.datasetVersion.numero,
   }));
+}
+
+
+// I6-19 (2026-12-16, matriz v12 S14.2 "Confirmacion o contradiccion
+// posterior"): tercera lectura de este archivo, mismo patron que las dos
+// de arriba -- PreguntaSugerida tampoco esta en TENANT_SCOPED_MODELS
+// (UsuarioPlataforma/PreguntaSugerida son actores/datos de plataforma,
+// no de tenant), asi que el cliente `prisma` normal es correcto aqui
+// tambien. El backend de I6-19 (veredicto CONFIRMA/CONTRADICE, POST
+// /api/follow-ups) ya existia desde antes de esta sesion; lo que
+// faltaba era una pantalla para que el investigador llegue a una
+// PreguntaSugerida concreta antes de poder enviarle un seguimiento --
+// estas dos funciones son esa lectura, usadas SOLO por
+// src/app/plataforma/investigador/preguntas-sugeridas/{page,[id]/page}.tsx,
+// detras del mismo guard de layout.tsx que el resto de esta subrama.
+//
+// SIEMPRE filtran por estado=APROBADA -- un investigador nunca debe ver
+// el trabajo en progreso del curador (RECIBIDA/AGRUPADA/CANDIDATA/
+// EN_PRUEBA) ni sugerencias ya descartadas (RECHAZADA/ESPECIALIZADA); a
+// diferencia de listarPreguntasSugeridasCurador
+// (curaduriaPreguntaSugerida.ts), que SI acepta `estado` desde la query
+// porque ese es trabajo exclusivo de CURADOR_METODOLOGICO. Ninguna de
+// las dos funciones de abajo acepta un parametro de estado -- el filtro
+// esta fijo en la consulta, nunca en una validacion aparte que se pueda
+// olvidar.
+//
+// Shape cerrado propio (PreguntaSugeridaAprobadaListada), nunca
+// reutilizando PreguntaSugeridaListadaCurador de
+// curaduriaPreguntaSugerida.ts -- mismo criterio de separacion por actor
+// que el resto de este archivo (cada rol tiene su propio modulo de
+// lectura, nunca un shape compartido entre curador e investigador aunque
+// los campos coincidan hoy).
+export interface PreguntaSugeridaAprobadaListada {
+  readonly id: string;
+  readonly texto: string;
+  readonly razon: string;
+  readonly rolSugerido: string | null;
+  readonly decisionAyuda: string | null;
+  readonly createdAt: Date;
+  readonly estadoCambiadoEn: Date | null;
+}
+
+const SELECT_PREGUNTA_SUGERIDA_APROBADA_INVESTIGADOR = {
+  id: true,
+  texto: true,
+  razon: true,
+  rolSugerido: true,
+  decisionAyuda: true,
+  createdAt: true,
+  estadoCambiadoEn: true,
+} as const;
+
+/**
+ * Lista TODAS las PreguntaSugerida en estado APROBADA, mas recientes
+ * primero -- mismo criterio de "sin paginar" que
+ * listarDatasetVersionesPublicadas (volumen esperado bajo; si crece,
+ * paginar es un cambio aislado a esta funcion). Usado SOLO por
+ * preguntas-sugeridas/page.tsx.
+ */
+export async function listarPreguntasSugeridasAprobadas(
+  cliente: ClienteLecturaInvestigador = prisma,
+): Promise<PreguntaSugeridaAprobadaListada[]> {
+  return cliente.preguntaSugerida.findMany({
+    where: { estado: "APROBADA" },
+    select: SELECT_PREGUNTA_SUGERIDA_APROBADA_INVESTIGADOR,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+  });
+}
+
+/**
+ * Detalle de UNA PreguntaSugerida, solo si esta en estado APROBADA --
+ * `null` si no existe, si esta en otro estado, o si el id tiene formato
+ * invalido a nivel de driver (mismo fail-closed "sin oraculo de
+ * enumeracion" que obtenerCitaCualitativaCuradorPorId/
+ * obtenerPreguntaSugeridaCuradorPorId): un investigador que adivina el
+ * id de una sugerencia RECHAZADA o todavia EN_PRUEBA recibe el mismo
+ * 404/notFound() que un id que no existe, nunca una pista de que la
+ * fila existe en otro estado. Usado SOLO por preguntas-sugeridas/[id]/
+ * page.tsx.
+ */
+export async function obtenerPreguntaSugeridaAprobadaPorId(
+  id: string,
+  cliente: ClienteLecturaInvestigador = prisma,
+): Promise<PreguntaSugeridaAprobadaListada | null> {
+  try {
+    return await cliente.preguntaSugerida.findUnique({
+      where: { id, estado: "APROBADA" },
+      select: SELECT_PREGUNTA_SUGERIDA_APROBADA_INVESTIGADOR,
+    });
+  } catch {
+    return null;
+  }
 }

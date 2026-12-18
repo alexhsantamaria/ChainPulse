@@ -14,6 +14,8 @@ import {
   calcularAgregadoTiemposYAbandono,
   calcularAgregadoTasaNoSe,
   serializarTasaNoSe,
+  calcularAgregadoTasaCambioRespuesta,
+  serializarTasaCambioRespuesta,
 } from "../agregadosOperativos";
 
 const UMBRAL = 1; // bajo a proposito -- simplifica las pruebas, el umbral real (20) ya esta cubierto por anonimizacion.test.ts/tiemposAbandono.test.ts/tasaNoSe.test.ts
@@ -157,6 +159,78 @@ describe("serializarTasaNoSe", () => {
     const resultado = await calcularAgregadoTasaNoSe(tx, UMBRAL);
 
     const serializado = serializarTasaNoSe(resultado);
+
+    expect(serializado.tasaPorPregunta).toEqual({ Q1: { publicable: true, valor: 1 } });
+    expect(serializado.totalRespuestasPorPregunta).toEqual({ Q1: 1 });
+    // Sobrevive un JSON.stringify/parse real, a diferencia del Map original.
+    expect(() => JSON.parse(JSON.stringify(serializado))).not.toThrow();
+    expect(JSON.parse(JSON.stringify(serializado))).toEqual(serializado);
+  });
+});
+
+describe("calcularAgregadoTasaCambioRespuesta", () => {
+  it("agrupa por preguntaCodigo y excluye respuestas sin consentimiento vigente", async () => {
+    const tx = {
+      $queryRaw: vi
+        .fn()
+        .mockResolvedValueOnce([
+          { evaluacionExpresV2Id: "e1", vecesModificada: 1, preguntaCodigo: "Q1" },
+          { evaluacionExpresV2Id: "e1", vecesModificada: 0, preguntaCodigo: "Q2" },
+          { evaluacionExpresV2Id: "e2", vecesModificada: 1, preguntaCodigo: "Q1" }, // consentimiento retirado, se excluye
+        ])
+        .mockResolvedValueOnce([
+          { evaluacionExpresV2Id: "e1", aceptado: true, retiradoEn: null },
+          { evaluacionExpresV2Id: "e2", aceptado: false, retiradoEn: null },
+        ]),
+    };
+
+    const resultado = await calcularAgregadoTasaCambioRespuesta(tx, UMBRAL);
+
+    expect(resultado.totalRespuestasPorPregunta.get("Q1")).toBe(1); // solo la de e1 -- e2 excluida
+    expect(resultado.tasaPorPregunta.get("Q1")).toEqual({ publicable: true, valor: 1 });
+    expect(resultado.totalRespuestasPorPregunta.get("Q2")).toBe(1);
+    expect(resultado.tasaPorPregunta.get("Q2")).toEqual({ publicable: true, valor: 0 });
+  });
+
+  it("deduplica evaluacionExpresV2Id antes de consultar consentimientos (multiples respuestas, una sola evaluacion)", async () => {
+    const queryRaw = vi
+      .fn()
+      .mockResolvedValueOnce([
+        { evaluacionExpresV2Id: "e1", vecesModificada: 0, preguntaCodigo: "Q1" },
+        { evaluacionExpresV2Id: "e1", vecesModificada: 1, preguntaCodigo: "Q2" },
+      ])
+      .mockResolvedValueOnce([{ evaluacionExpresV2Id: "e1", aceptado: true, retiradoEn: null }]);
+    const tx = { $queryRaw: queryRaw };
+
+    await calcularAgregadoTasaCambioRespuesta(tx, UMBRAL);
+
+    // Segunda llamada (consentimientos) recibe un solo id, no dos.
+    const segundaLlamadaArgs = queryRaw.mock.calls[1]!;
+    const idsPasados = segundaLlamadaArgs[1] as unknown; // valor interpolado tras el SQL fijo (Prisma.join mockeado identidad)
+    expect(idsPasados).toEqual(["e1"]);
+  });
+
+  it("sin filas -- no explota, mapas vacios", async () => {
+    const tx = { $queryRaw: vi.fn().mockResolvedValueOnce([]) };
+
+    const resultado = await calcularAgregadoTasaCambioRespuesta(tx, UMBRAL);
+
+    expect(resultado.tasaPorPregunta.size).toBe(0);
+    expect(resultado.totalRespuestasPorPregunta.size).toBe(0);
+  });
+});
+
+describe("serializarTasaCambioRespuesta", () => {
+  it("convierte los Map del resultado a Record plano (JSON-seguro)", async () => {
+    const tx = {
+      $queryRaw: vi
+        .fn()
+        .mockResolvedValueOnce([{ evaluacionExpresV2Id: "e1", vecesModificada: 1, preguntaCodigo: "Q1" }])
+        .mockResolvedValueOnce([{ evaluacionExpresV2Id: "e1", aceptado: true, retiradoEn: null }]),
+    };
+    const resultado = await calcularAgregadoTasaCambioRespuesta(tx, UMBRAL);
+
+    const serializado = serializarTasaCambioRespuesta(resultado);
 
     expect(serializado.tasaPorPregunta).toEqual({ Q1: { publicable: true, valor: 1 } });
     expect(serializado.totalRespuestasPorPregunta).toEqual({ Q1: 1 });
