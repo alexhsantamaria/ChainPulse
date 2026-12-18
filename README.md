@@ -136,3 +136,4 @@ En producción desde el 16 de septiembre de 2026: **https://chain-pulse-steel.ve
 - [`PLAN-DE-TRABAJO.md`](./PLAN-DE-TRABAJO.md) — plan de trabajo detallado por incremento.
 - [`docs/ADR/`](./docs/ADR/) — decisiones de arquitectura (stack, autenticación, cola de jobs, cifrado R2).
 - [`docs/engineering/HISTORIAL-DESARROLLO.md`](./docs/engineering/HISTORIAL-DESARROLLO.md) — bitácora detallada de construcción, sesión por sesión, con bugs reales encontrados y corregidos (el contenido narrativo que antes vivía en este README).
+- [`docs/engineering/mandato-integracion-funcional-simplificacion-ux-2026-12-18.md`](./docs/engineering/mandato-integracion-funcional-simplificacion-ux-2026-12-18.md) — mandato de reorganización en 4 módulos (Mi diagnóstico/Mi cadena/Mis indicadores/Mis mejoras). Documentado, pendiente de autorización de implementación.

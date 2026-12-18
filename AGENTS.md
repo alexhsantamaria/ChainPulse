@@ -17,6 +17,15 @@ suposiciones basadas únicamente en la forma de una ruta local.
   Santamaría, igual que cualquier otro cambio relevante de arquitectura,
   metodología o alcance.
 
+## Mandato de integración funcional y simplificación de UX (pendiente de autorización)
+
+- `docs/engineering/mandato-integracion-funcional-simplificacion-ux-2026-12-18.md` —
+  especificación de reorganización en 4 módulos (Mi diagnóstico/Mi cadena/Mis
+  indicadores/Mis mejoras). **Documentado, NO autorizado para implementación** —
+  su propio texto exige aprobar su compatibilidad con el cierre de los
+  Incrementos 1 a 6 antes de construir nada. No iniciar trabajo de este mandato
+  sin autorización expresa y separada de Alex Santamaría.
+
 ## Repositorio autoritativo para el trabajo cotidiano
 
 - El repositorio del Mac es la ubicación autoritativa para leer y escribir
