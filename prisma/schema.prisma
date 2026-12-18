@@ -294,6 +294,8 @@ model Empresa {
   nodos Nodo[]
   conexionesCadena ConexionCadena[]
   hallazgosCadena HallazgoCadena[]
+  accionesPrioritariasAgregadas AccionPrioritariaAgregada[]
+  registrosAuditoria RegistroAuditoria[]
   respuestasCadena RespuestaCadena[]
   observacionesKpi ObservacionKpi[]
   observacionesCobertura ObservacionCobertura[]
@@ -357,6 +359,7 @@ model Usuario {
   consentimientosCuenta      ConsentimientoCuenta[]
   importacionesCsvConfirmadas ImportacionCsv[]
   consultasLog ConsultaLog[]
+  registrosAuditoria RegistroAuditoria[]
   // Correccion PR-A (Alex, 2026-10-22, punto 3): lado inverso de
   // SolicitudDerechos.resueltoPorUsuario -- un administrador puede
   // resolver cero o varias solicitudes RF24 por el canal SOPORTE.
@@ -741,6 +744,7 @@ model UsuarioPlataforma {
   citasCualitativasCuradas            CitaCualitativa[]
   codigosCualitativosCreados          CodigoCualitativo[]
   asignacionesCodigoCita              AsignacionCodigoCita[]
+  ausenciasCodigoCita                 AusenciaCodigoCita[]
 
   @@map("usuarios_plataforma")
 }
@@ -854,6 +858,16 @@ model EvaluacionExpresV2 {
   subsector        String?
   rangoTamano      String?
   rolParticipante  String?
+  cargo            String? // Puesto especifico de quien responde (ej. "Gerente de Operaciones"),
+  // distinto de rolParticipante (area/funcion general, ej. "Operaciones") -- se
+  // agrega a pedido de Alex (2026-12-18) para poder cruzar el informe general
+  // (identificados vs. no identificados) por industria/ubicacion/cargo. Mismo
+  // patron que region/sector/subsector/rolParticipante: texto libre, opcional,
+  // pedido una sola vez al ingreso (antes de Q1), no depende de que la persona
+  // desbloquee el detalle ni vuelva a entrar. Fuera del pipeline de
+  // anonimizacion/investigacion (comparacionGrupos.ts) a proposito -- no se
+  // agrega como dimension de generalizacion hasta que se evalue el riesgo de
+  // reidentificacion de este campo en ese contexto.
   productoServicio String // "una cadena concreta" — principio 2
   periodoInicio    DateTime
   periodoFin       DateTime
@@ -912,6 +926,22 @@ model Respuesta {
   opcionSeleccionada String?
   noSabe             Boolean @default(false)
   contextoLibre      String? // subpregunta no puntuable de Q5
+
+  // I6-13 (2026-12-16, matriz v12 S14.2 "'No lo sé' y cambios de
+  // respuesta", mitad "cambios de respuesta" -- decision de Alex via
+  // AskUserQuestion: un "cambio de respuesta" es CUALQUIER escritura
+  // posterior a la primera sobre la misma (evaluacionExpresV2Id,
+  // preguntaVersionId), sin importar si el valor nuevo difiere del
+  // anterior. Esta fila YA es mutable (POST .../answers hace upsert,
+  // nunca append-only -- ver comentario de esa ruta), asi que un
+  // contador mutable encaja con su naturaleza actual: se incrementa
+  // SOLO en la rama `update` del upsert, nunca en `create` (la primera
+  // escritura no es un "cambio", es la respuesta inicial). No guarda
+  // CUALES fueron los valores anteriores (eso seria una tabla de
+  // historial completa, alcance mayor que el literal pide) -- solo
+  // CUANTAS veces se reescribio, que es lo unico que la metrica
+  // agregada (tasaCambioRespuesta.ts) necesita.
+  vecesModificada Int @default(0)
 
   createdAt DateTime @default(now())
 
@@ -1042,6 +1072,25 @@ model HallazgoExpres {
   //   preguntaCodigos, ruleVersion }. Nunca un id de Respuesta aqui.
   contextoSnapshot Json
 
+  // I6-24/I6-25 (2026-12-16, chainpulse/diseno-i6-24-i6-25-citas-
+  // cualitativas-2026-12-16.md, en el Proyecto) -- segundo campo que el
+  // pipeline de Investigacion lee de esta tabla (el comentario de arriba
+  // decia "UNICO campo", valido hasta hoy). YA REDACTADO antes de llegar
+  // aqui -- nunca el texto libre original de la respuesta a la pregunta
+  // no puntuable de citas (contextoLibre de Respuesta): el unico momento
+  // en que existen a la vez el texto libre Y los valores identificables
+  // de la evaluacion (empresaNombre/nombreCompleto/correo/telefono) para
+  // poder tacharlos es en el endpoint de completar evaluacion (RF21/
+  // RF22), ANTES de que esos valores identificables se vuelvan
+  // inalcanzables para el pipeline de Investigacion (que nunca hace JOIN
+  // contra evaluaciones_expres_v2). Null si esta evaluacion no respondio
+  // esa pregunta, o si no es la PRIMERA fila de HallazgoExpres de esta
+  // evaluacion -- se completa en UNA SOLA fila por evaluacion (ver
+  // persistirHallazgos.ts) para que el job de construccion (que procesa
+  // HallazgoExpres fila por fila, nunca agrupado por evaluacion) nunca
+  // cree dos citas para la misma respuesta.
+  citaCualitativaRedactada String?
+
   createdAt DateTime @default(now())
 
   traza HallazgoExpresTraza?
@@ -1103,6 +1152,9 @@ model Cadena {
   conexiones ConexionCadena[]
   hallazgos  HallazgoCadena[]
   respuestas RespuestaCadena[]
+  // S8-03 (2026-12-16) -- 1 fila agregada por cadena (@@unique en
+  // cadenaId), ver el modelo AccionPrioritariaAgregada mas abajo.
+  accionPrioritariaAgregada AccionPrioritariaAgregada?
   observacionesKpi ObservacionKpi[]
   observacionesCobertura ObservacionCobertura[]
   importacionesCsv       ImportacionCsv[]
@@ -1289,6 +1341,88 @@ model HallazgoCadena {
   @@index([empresaId])
   @@index([cadenaId])
   @@map("hallazgos_cadena")
+}
+
+// S8-03 (2026-12-16) -- fila agregada precomputada (1 por Cadena, ver
+// @@unique en cadenaId) con el hallazgo "mas urgente de evaluar" (I5-05)
+// ya resuelto, refrescada por el job de la cola
+// COLA_RECOMPUTO_ACCION_PRIORITARIA (recomputoAccionPrioritariaJob.ts)
+// cada vez que persistirHallazgosCadena.ts cambia una fila de
+// HallazgoCadena para esa cadena (ver responder/route.ts, que encola el
+// recomputo). Satisface el literal de S8-03 ("capa de analitica:
+// vistas/tablas derivadas separadas de OLTP") en su forma "tabla de
+// agregados periodicos" (ver
+// microauditoria-s8-03-s8-04-s9-06-s10-04-s11-13-s12-06-2026-10-21.md):
+// cargarYEjecutarAccionPrioritaria() en
+// src/infra/queries/ejecutores/accionPrioritaria.ts lee de ESTA tabla,
+// nunca hace ya un findMany() en vivo contra hallazgos_cadena.
+//
+// hallazgoId/dimension/resultado/hallazgoCreatedAt son una copia
+// DENORMALIZADA del hallazgo ganador en el momento del ultimo recomputo
+// -- a proposito SIN foreign key hacia HallazgoCadena.id: ese hallazgo
+// puede borrarse (persistirHallazgosCadena.ts borra la fila en cuanto
+// una dimension deja de ser DIFERENCIA) entre un recomputo y el
+// siguiente, y esta fila no debe poder quedar invalida por una
+// constraint mientras espera su proximo refresco -- es una CACHE
+// derivada, nunca la fuente de verdad.
+model AccionPrioritariaAgregada {
+  id        String  @id @default(cuid())
+  empresaId String
+  empresa   Empresa @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  cadenaId  String  @unique
+  cadena    Cadena  @relation(fields: [cadenaId], references: [id], onDelete: Cascade)
+
+  // Hallazgo ganador del orden de urgencia propio (ver
+  // engine/queries/accionPrioritaria.ts, elegirHallazgoMasUrgente()) --
+  // los 4 campos son null juntos cuando totalHallazgos=0 (cadena sin
+  // hallazgos vigentes todavia).
+  hallazgoId        String?
+  dimension         DimensionComparacionCadena?
+  resultado         ResultadoComparacion?
+  hallazgoCreatedAt DateTime?
+  totalHallazgos    Int @default(0)
+
+  actualizadoEn DateTime @updatedAt
+
+  @@index([empresaId])
+  @@map("acciones_prioritarias_agregadas")
+}
+
+// S8-05 (2026-12-16) -- registro de auditoria TRANSVERSAL (a diferencia
+// de ConsultaLog, especifico de Incremento 5/consultas de catalogo
+// cerrado). Alex eligio "construilo vos con un alcance conservador": el
+// PRIMER conjunto de mutaciones auditadas (decision de Claude, no
+// exhaustiva, documentada en
+// entrega-s8-05-auditoria-transversal-2026-12-16.md) es creacion de
+// Cadena, cierre de CicloPulso, y confirmacion de una observacion OTIF
+// (1 de los 10 flujos de confirmacion de KPI existentes, como ejemplo
+// representativo del patron -- extender a los otros 9 queda pendiente,
+// ver ese mismo documento). Mismo patron append-only que ConsultaLog
+// (ver su comentario de cabecera y el de su migracion): GRANT SELECT,
+// INSERT unicamente, nunca UPDATE/DELETE desde la aplicacion -- el rol
+// de base de datos es la segunda capa de defensa, la primera es que
+// registrarAuditoria() (src/infra/auditoria/registrarAuditoria.ts) nunca
+// expone un update/delete sobre este modelo.
+model RegistroAuditoria {
+  id        String  @id @default(cuid())
+  empresaId String
+  empresa   Empresa @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  usuarioId String
+  usuario   Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  accion      String // uno de AccionAuditoria (registrarAuditoria.ts) -- nunca SQL ni texto libre
+  entidadTipo String // "Cadena" | "CicloPulso" | "ObservacionKpi", etc.
+  entidadId   String
+  // Contexto minimo NO identificable (p.ej. {nombre} de la cadena
+  // creada, {kpi} confirmado) -- nunca un snapshot completo de la
+  // entidad ni un dato personal.
+  detalle     Json?
+
+  createdAt DateTime @default(now())
+
+  @@index([empresaId])
+  @@index([empresaId, entidadTipo, entidadId])
+  @@map("registros_auditoria")
 }
 
 // RF36-38 -- respuesta individual de UN invitado (sin cuenta propia, ver
@@ -1669,6 +1803,18 @@ model ImportacionCsv {
   filasDetectadas Int  @default(0)
   filasConError   Int  @default(0)
   erroresMuestra  Json?
+  // I4-17 (auditoria 2026-10-21, confirmado aun abierto 2026-12-17):
+  // calcularCobertura() (src/engine/kpis/cobertura.ts) ya calcula
+  // advertencias agregadas (ej. "N fila(s) con datos incompletos") y
+  // job.ts las recibe via prepararFilasCoberturaParaImportar() -- pero
+  // nunca las persistia, se descartaban en cada corrida. Json? nullable,
+  // mismo patron que erroresMuestra (un array de strings, nunca objetos:
+  // no hay numeroFila por advertencia, son agregadas sobre todo el
+  // archivo). Null para cualquier ImportacionCsv confirmada ANTES de esta
+  // migracion (nunca se las calculo con retroactividad); [] para
+  // corridas nuevas sin ninguna advertencia -- los dos casos se
+  // distinguen, nunca se tratan igual.
+  advertencias    Json?
   estado          EstadoImportacion @default(PENDIENTE_REVISION)
 
   // Estrategia declarada EXPLICITAMENTE por el usuario en la UI de
@@ -2695,6 +2841,7 @@ model CitaCualitativa {
   createdAt DateTime @default(now())
 
   asignaciones AsignacionCodigoCita[]
+  ausencias    AusenciaCodigoCita[]
 
   @@index([datasetVersionId])
   @@index([estado])
@@ -2752,6 +2899,15 @@ model AsignacionCodigoCita {
 
   origen OrigenAsignacionCodigo
 
+  // I6-25 (2026-12-16, matriz v12 S14.2 "Notas, casos negativos y citas
+  // anonimizadas" -- sub-parte "notas"): texto libre OPCIONAL que el
+  // investigador puede adjuntar al codificar, nunca obligatorio. Solo
+  // se fija al crear la asignacion -- GRANT de esta tabla es SELECT,
+  // INSERT, DELETE (ver migracion original, sin UPDATE: "una asignacion
+  // no se edita, se borra y se vuelve a crear"), asi que `notas` sigue
+  // esa misma invariante de append-only: nunca se corrige in-place.
+  notas String?
+
   createdAt DateTime @default(now())
 
   @@unique([citaId, codigoId])
@@ -2765,4 +2921,44 @@ enum OrigenAsignacionCodigo {
   SUGERENCIA_ACEPTADA
   SUGERENCIA_EDITADA
   MANUAL
+}
+
+// I6-25 (2026-12-16, matriz v12 S14.2 "Notas, casos negativos y citas
+// anonimizadas", sub-parte "casos negativos" -- decision de Alex via
+// AskUserQuestion: un caso negativo es una cita donde el investigador
+// revisa el catalogo de CodigoCualitativo y determina EXPLICITAMENTE
+// que NINGUNO aplica -- distinto de una cita simplemente no revisada
+// todavia (ausencia de fila en cualquiera de las dos tablas). Tabla
+// propia en vez de un codigoId nullable en AsignacionCodigoCita: evita
+// forzar esa columna a ser opcional y mantiene @@unique([citaId,
+// codigoId]) de esa tabla sin tocar. `notas` opcional, mismo criterio
+// que AsignacionCodigoCita.notas (I6-25 "notas"): nunca obligatorio,
+// nunca se persiste como cadena vacia.
+//
+// @@unique([citaId, investigadorId]): un mismo investigador no puede
+// registrar dos veces la misma decision sobre la misma cita (un
+// reintento/doble click resuelve en 409, nunca en una fila duplicada)
+// -- pero investigadores DISTINTOS pueden marcar la misma cita de
+// forma independiente (coincidir o no es un dato legitimo, no un
+// conflicto a resolver aqui). No es mutuamente excluyente con tener
+// asignaciones: un investigador puede haber asignado un codigo y otro
+// (u otra revision mas tarde) considerar que ninguno aplica -- ambas
+// quedan registradas, la UI decide como mostrar ese desacuerdo.
+model AusenciaCodigoCita {
+  id String @id @default(cuid())
+
+  citaId String
+  cita   CitaCualitativa @relation(fields: [citaId], references: [id], onDelete: Cascade)
+
+  investigadorId String
+  investigador   UsuarioPlataforma @relation(fields: [investigadorId], references: [id], onDelete: Restrict)
+
+  notas String?
+
+  createdAt DateTime @default(now())
+
+  @@unique([citaId, investigadorId])
+  @@index([citaId])
+  @@index([investigadorId])
+  @@map("ausencias_codigo_cita")
 }

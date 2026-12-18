@@ -1,0 +1,13 @@
+-- Incremento 6, I6-25 (matriz v12 S14.2 "Notas, casos negativos y citas
+-- anonimizadas", sub-parte "notas"): columna nueva, opcional, en una
+-- tabla ya existente (asignaciones_codigo_cita, creada en
+-- 20261216000000_incremento6_i6_24_i6_25_citas_cualitativas). Nullable
+-- sin DEFAULT: las filas ya existentes quedan con notas=NULL, que es
+-- exactamente "sin nota" (mismo significado que una fila nueva creada
+-- sin que el investigador haya escrito nada en el campo opcional).
+--
+-- Ningun cambio de GRANT: la tabla ya tenia SELECT, INSERT, DELETE
+-- (sin UPDATE, por diseño -- "una asignacion no se edita, se borra y
+-- se vuelve a crear"), y esta columna sigue esa misma invariante: solo
+-- se escribe en el INSERT original, nunca en un UPDATE posterior.
+ALTER TABLE "asignaciones_codigo_cita" ADD COLUMN "notas" TEXT;
