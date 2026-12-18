@@ -8,6 +8,7 @@ import { logError } from "@/infra/log";
 import { obtenerIndiceOpcionQ1 } from "@/infra/public/obtenerIndiceQ1";
 import { ordenarHallazgosPersistidos } from "@/infra/public/ordenarHallazgosPersistidos";
 import { formatearHallazgoMacro, formatearHallazgoDetalle } from "@/infra/public/formatearHallazgo";
+import { verificarAccesoPublicoVigente } from "@/infra/public/accesoPublicoVigente";
 
 export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
@@ -19,6 +20,14 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
   if (!evaluacion) {
     return NextResponse.json({ ok: false, error: "EVALUACION_INEXISTENTE" }, { status: 404 });
   }
+
+  // RF24/PR-C: acceso revocado se comprueba antes de cualquier otra
+  // logica de lectura o escritura de esta ruta (Seccion 10).
+  const rechazoAcceso = await verificarAccesoPublicoVigente(prisma, id, evaluacion.accesoPublicoRevocadoEn);
+  if (rechazoAcceso) {
+    return rechazoAcceso;
+  }
+
   if (evaluacion.hallazgos.length === 0) {
     return NextResponse.json({ ok: false, error: "EVALUACION_NO_COMPLETADA" }, { status: 409 });
   }

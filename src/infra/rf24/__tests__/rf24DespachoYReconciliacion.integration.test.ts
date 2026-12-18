@@ -29,7 +29,7 @@ import { prisma } from "../../prisma/client";
 import {
   derivarToken,
   hashearToken,
-} from "./derivacionTokenPrueba"; // reubicado desde ../tokenDerivacion -- CORRECCION Alex 2026-10-22, punto 6
+} from "../tokenDerivacion";
 import {
   requerirEntornoDePruebasRf24Confirmado,
   crearFixtureEvaluacionRf24,

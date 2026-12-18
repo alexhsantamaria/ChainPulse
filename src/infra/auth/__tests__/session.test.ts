@@ -202,3 +202,51 @@ describe("requireAdminOrRedirect", () => {
     expect(verificarSesionVigenteMock).toHaveBeenCalledWith("usuario-otro", "empresa-1", 1);
   });
 });
+
+describe("requireAdminConMfa -- RF24/PR-D (Seccion 11): tres comprobaciones explicitas, cada una probada por separado", () => {
+  it("sin sesion -- 401 NO_SESION (misma causa que requireSession, nunca llega a evaluar rol ni MFA)", async () => {
+    const { requireAdminConMfa } = await import("../session");
+    authMock.mockResolvedValue(null);
+
+    const resultado = await requireAdminConMfa();
+
+    expect("respuesta" in resultado && resultado.respuesta.status).toBe(401);
+  });
+
+  it("sesion vigente pero rol RESPONSABLE (con mfaHabilitado=true) -- 403 NO_AUTORIZADO, nunca llega a evaluar MFA", async () => {
+    const { requireAdminConMfa } = await import("../session");
+    authMock.mockResolvedValue({ user: { ...SESION_RESPONSABLE_RAW, mfaHabilitado: true } });
+
+    const resultado = await requireAdminConMfa();
+
+    expect("respuesta" in resultado && resultado.respuesta.status).toBe(403);
+  });
+
+  it("rol ADMINISTRADOR con sesion vigente pero mfaHabilitado=false -- 403 NO_AUTORIZADO", async () => {
+    const { requireAdminConMfa } = await import("../session");
+    authMock.mockResolvedValue({ user: { ...SESION_ADMIN_RAW, mfaHabilitado: false } });
+
+    const resultado = await requireAdminConMfa();
+
+    expect("respuesta" in resultado && resultado.respuesta.status).toBe(403);
+  });
+
+  it("rol ADMINISTRADOR, sesion vigente, mfaHabilitado ausente en el JWT (nunca seteado) -- 403, fail-closed, NUNCA se asume MFA activo por defecto", async () => {
+    const { requireAdminConMfa } = await import("../session");
+    authMock.mockResolvedValue({ user: SESION_ADMIN_RAW }); // sin mfaHabilitado
+
+    const resultado = await requireAdminConMfa();
+
+    expect("respuesta" in resultado && resultado.respuesta.status).toBe(403);
+  });
+
+  it("rol ADMINISTRADOR, sesion vigente, mfaHabilitado=true -- devuelve la sesion (las tres comprobaciones pasan)", async () => {
+    const { requireAdminConMfa } = await import("../session");
+    authMock.mockResolvedValue({ user: { ...SESION_ADMIN_RAW, mfaHabilitado: true } });
+
+    const resultado = await requireAdminConMfa();
+
+    expect("sesion" in resultado && resultado.sesion.rol).toBe("ADMINISTRADOR");
+    expect("sesion" in resultado && resultado.sesion.mfaHabilitado).toBe(true);
+  });
+});
