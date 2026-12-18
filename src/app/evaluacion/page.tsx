@@ -8,6 +8,26 @@
 // defecto si no se envia, asi que ni se muestra. RF18: aviso breve de
 // minimizacion junto a los campos de texto libre del contexto opcional --
 // guia, nunca bloquea el envio.
+//
+// S10-10 (2026-12-17): periodoInicio/periodoFin se agregan aqui, tambien
+// detras de "Agregar contexto (opcional)" -- mismo patron que region/
+// sector/subsector/rol/rangoTamano, nunca obligatorio. Si se dejan vacios,
+// el backend sigue aplicando su propio default (ultimos 30 dias, ver
+// src/app/api/public/evaluations/route.ts) sin ningun cambio de
+// comportamiento para quien no toque el campo -- la UI solo deja de
+// ocultar un dato que ya se podia enviar (ContextoEvaluacion.periodoInicio/
+// periodoFin ya existian en src/lib/evaluacionExpres/tipos.ts). El input
+// type="date" entrega "YYYY-MM-DD"; se convierte a datetime ISO completo
+// antes de enviarlo porque el schema Zod del backend exige
+// z.string().datetime(), no solo una fecha.
+//
+// "Cargo" (2026-12-18, a pedido de Alex): mismo patron, texto libre,
+// opcional, detras de "Agregar contexto (opcional)". Es el puesto
+// especifico de quien responde (ej. "Gerente de Operaciones"), distinto
+// de "Tu rol" (rolParticipante -- area/funcion general, ej.
+// "Operaciones"). Se pide al ingreso, antes de la primera pregunta, para
+// no depender de que la persona desbloquee el detalle ni vuelva a entrar
+// despues -- ver chainpulse/entrega-cargo-informe-general-2026-12-18.md.
 "use client";
 
 import { useState, type FormEvent } from "react";
@@ -40,7 +60,10 @@ export default function EvaluacionInicioPage() {
   const [sector, setSector] = useState("");
   const [subsector, setSubsector] = useState("");
   const [rolParticipante, setRolParticipante] = useState("");
+  const [cargo, setCargo] = useState("");
   const [rangoTamano, setRangoTamano] = useState("");
+  const [periodoInicio, setPeriodoInicio] = useState("");
+  const [periodoFin, setPeriodoFin] = useState("");
   const [mostrarContexto, setMostrarContexto] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [cargando, setCargando] = useState(false);
@@ -58,6 +81,9 @@ export default function EvaluacionInicioPage() {
       subsector: subsector || undefined,
       rangoTamano: rangoTamano || undefined,
       rolParticipante: rolParticipante || undefined,
+      cargo: cargo || undefined,
+      periodoInicio: periodoInicio ? new Date(periodoInicio).toISOString() : undefined,
+      periodoFin: periodoFin ? new Date(periodoFin).toISOString() : undefined,
     });
 
     setCargando(false);
@@ -122,7 +148,7 @@ export default function EvaluacionInicioPage() {
 
         {mostrarContexto && (
           <div className="flex flex-col gap-4 rounded border border-slate-200 p-4">
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-slate-600">
               No es necesario escribir nombres reales de proveedores o clientes — si necesitas mencionar a
               alguno, usa un alias genérico como &quot;Proveedor A&quot; o &quot;Cliente B&quot;.
             </p>
@@ -164,6 +190,16 @@ export default function EvaluacionInicioPage() {
               />
             </label>
             <label className="flex flex-col gap-1 text-sm">
+              Cargo
+              <input
+                type="text"
+                placeholder="Ej: Gerente de Operaciones"
+                value={cargo}
+                onChange={(e) => setCargo(e.target.value)}
+                className="rounded border border-slate-300 px-3 py-2"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
               Tamaño de la empresa
               <select
                 value={rangoTamano}
@@ -178,6 +214,29 @@ export default function EvaluacionInicioPage() {
                 ))}
               </select>
             </label>
+            <div className="flex gap-3">
+              <label className="flex flex-1 flex-col gap-1 text-sm">
+                Período — inicio
+                <input
+                  type="date"
+                  value={periodoInicio}
+                  onChange={(e) => setPeriodoInicio(e.target.value)}
+                  className="rounded border border-slate-300 px-3 py-2"
+                />
+              </label>
+              <label className="flex flex-1 flex-col gap-1 text-sm">
+                Período — fin
+                <input
+                  type="date"
+                  value={periodoFin}
+                  onChange={(e) => setPeriodoFin(e.target.value)}
+                  className="rounded border border-slate-300 px-3 py-2"
+                />
+              </label>
+            </div>
+            <p className="text-xs text-slate-500">
+              Opcional. Si lo dejás vacío, se usan los últimos 30 días.
+            </p>
           </div>
         )}
 

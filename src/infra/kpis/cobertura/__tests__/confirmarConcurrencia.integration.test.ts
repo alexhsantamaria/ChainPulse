@@ -254,7 +254,7 @@ describe("(b) dos correcciones REEMPLAZO_ALCANCE en paralelo, autorizadas sobre 
       ).then((r) => r.id);
     const [importIdX, importIdY] = await Promise.all([crearImportacion(), crearImportacion()]);
 
-    const datosFinalizacion = { filasDetectadas: 0, filasConError: 0, erroresMuestra: null };
+    const datosFinalizacion = { filasDetectadas: 0, filasConError: 0, erroresMuestra: null, advertencias: [] as string[] };
     const [resultadoX, resultadoY] = await Promise.all([
       finalizarConRetiroAutorizado(
         { empresaId: fixture.empresaId, cadenaId: fixture.cadenaId, importId: importIdX },

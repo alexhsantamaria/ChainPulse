@@ -270,7 +270,7 @@ describe("procesarFinalizacionConRetiroAutorizado", () => {
     fechaCorteFin: new Date("2026-09-30T00:00:00.000Z"),
     ubicaciones: ["LIMA"],
   };
-  const datosFinalizacion = { filasDetectadas: 5, filasConError: 0, erroresMuestra: null };
+  const datosFinalizacion = { filasDetectadas: 5, filasConError: 0, erroresMuestra: null, advertencias: [] as string[] };
 
   it("hash recalculado coincide con el autorizado -- retira las candidatas y finaliza (CONFIRMADA+procesadaEn) EN LA MISMA llamada", async () => {
     const filaVieja = { id: "vieja-1", sku: "A-999", ubicacion: "LIMA", fechaCorteIso: "2026-09-24" };
@@ -290,7 +290,14 @@ describe("procesarFinalizacionConRetiroAutorizado", () => {
         // Json? no acepta `null` a secas (Prisma lo rechaza en tiempo de
         // tipos, ver el comentario en importar.ts). "PRISMA_DB_NULL_MOCK" es
         // el centinela del mock de arriba, no el valor real de Prisma.DbNull.
-        data: { estado: "CONFIRMADA", procesadaEn: expect.any(Date), filasDetectadas: 5, filasConError: 0, erroresMuestra: "PRISMA_DB_NULL_MOCK" },
+        data: {
+          estado: "CONFIRMADA",
+          procesadaEn: expect.any(Date),
+          filasDetectadas: 5,
+          filasConError: 0,
+          erroresMuestra: "PRISMA_DB_NULL_MOCK",
+          advertencias: [],
+        },
       },
     ]);
   });
@@ -301,7 +308,7 @@ describe("procesarFinalizacionConRetiroAutorizado", () => {
       [{ id: filaVieja.id, sku: filaVieja.sku, ubicacion: filaVieja.ubicacion, fechaCorte: new Date("2026-09-24T00:00:00.000Z") }],
       alcance,
     );
-    const datosConErrores = { filasDetectadas: 5, filasConError: 1, erroresMuestra: [{ numeroFila: 3, error: "SKU vacio" }] };
+    const datosConErrores = { filasDetectadas: 5, filasConError: 1, erroresMuestra: [{ numeroFila: 3, error: "SKU vacio" }], advertencias: ["1 fila(s) con datos incompletos (inventario o consumo faltante)."] };
     const tx = txFalsoParaRetiroAutorizado([filaVieja]);
     const r = await procesarFinalizacionConRetiroAutorizado(tx, contexto, alcance, new Set(), hashAutorizado, datosConErrores);
     expect(r).toEqual({ ok: true, retiradas: 1 });
@@ -314,6 +321,7 @@ describe("procesarFinalizacionConRetiroAutorizado", () => {
           filasDetectadas: 5,
           filasConError: 1,
           erroresMuestra: [{ numeroFila: 3, error: "SKU vacio" }],
+          advertencias: ["1 fila(s) con datos incompletos (inventario o consumo faltante)."],
         },
       },
     ]);
