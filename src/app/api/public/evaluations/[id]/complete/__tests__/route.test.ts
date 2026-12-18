@@ -134,6 +134,7 @@ describe("POST /complete -- I6-24/I6-25: redaccion de la cita cualitativa antes 
 
   it("con la pregunta respondida, redacta el texto usando los valores identificables de ESTA evaluacion y lo pasa como 6to parametro a persistirHallazgos", async () => {
     findUniqueMock.mockResolvedValue({
+      accesoPublicoRevocadoEn: null,
       cuestionarioVersion: { preguntas: [PREGUNTA_CITA] },
       respuestas: [{ preguntaVersionId: "pv-q8", contextoLibre: "El proveedor Acme Corp no avisó a tiempo" }],
       hallazgos: [],
@@ -162,6 +163,7 @@ describe("POST /complete -- I6-24/I6-25: redaccion de la cita cualitativa antes 
 
   it("sin pregunta de citas en el cuestionario, pasa null como 6to parametro (comportamiento historico sin cambios)", async () => {
     findUniqueMock.mockResolvedValue({
+      accesoPublicoRevocadoEn: null,
       cuestionarioVersion: { preguntas: [] },
       respuestas: [],
       hallazgos: [],
@@ -181,6 +183,7 @@ describe("POST /complete -- I6-24/I6-25: redaccion de la cita cualitativa antes 
 
   it("pregunta respondida pero sin ningun valor identificable en la evaluacion (todos null) -- redacta igual (patrones genericos: email/URL/telefono), nunca lanza", async () => {
     findUniqueMock.mockResolvedValue({
+      accesoPublicoRevocadoEn: null,
       cuestionarioVersion: { preguntas: [PREGUNTA_CITA] },
       respuestas: [{ preguntaVersionId: "pv-q8", contextoLibre: "retraso de dos semanas sin explicacion" }],
       hallazgos: [],
