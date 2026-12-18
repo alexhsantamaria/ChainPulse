@@ -344,7 +344,10 @@ describe("construirODecidirPublicacion", () => {
       $queryRaw: vi
         .fn()
         .mockResolvedValueOnce([filaVersion("BORRADOR", manifiestoYaCompleto)]) // reclamo
-        .mockResolvedValueOnce([]), // siguiente lote: nada nuevo
+        .mockResolvedValueOnce([]) // siguiente lote: nada nuevo
+        .mockResolvedValueOnce([]) // I6-12: evaluaciones_expres_v2 (vacio)
+        .mockResolvedValueOnce([]) // I6-13: respuestas (vacio)
+        ,
       datasetVersion: {
         update: vi.fn().mockResolvedValue(undefined),
         findUniqueOrThrow: vi.fn().mockResolvedValue({ umbralOrganizaciones: UMBRAL }),
@@ -381,7 +384,9 @@ describe("construirODecidirPublicacion", () => {
         .mockResolvedValueOnce([filaVersion("BORRADOR", manifiestoConCheckpoint)]) // reclamo
         .mockResolvedValueOnce(filasRestantes) // lote 1: solo lo pendiente
         .mockResolvedValueOnce([{ evaluacionExpresV2Id: "e6", aceptado: true, retiradoEn: null }]) // consentimientos
-        .mockResolvedValueOnce([]), // lote 2: ya no queda nada
+        .mockResolvedValueOnce([]) // lote 2: ya no queda nada
+        .mockResolvedValueOnce([]) // I6-12: evaluaciones_expres_v2 (vacio)
+        .mockResolvedValueOnce([]), // I6-13: respuestas (vacio)
       datasetVersion: {
         update: vi.fn().mockResolvedValue(undefined),
         findUniqueOrThrow: vi.fn().mockResolvedValue({ umbralOrganizaciones: UMBRAL }),
@@ -446,7 +451,9 @@ describe("construirODecidirPublicacion", () => {
         .mockResolvedValueOnce([filaVersion("BORRADOR", manifiestoVacio())])
         .mockResolvedValueOnce([hallazgo])
         .mockResolvedValueOnce([{ evaluacionExpresV2Id: "e1", aceptado: true, retiradoEn: null }])
-        .mockResolvedValueOnce([]),
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([]) // I6-12: evaluaciones_expres_v2 (vacio)
+        .mockResolvedValueOnce([]), // I6-13: respuestas (vacio)
       datasetVersion: {
         update: vi.fn().mockResolvedValue(undefined),
         findUniqueOrThrow: vi.fn().mockResolvedValue({ umbralOrganizaciones: UMBRAL }),
@@ -468,7 +475,9 @@ describe("construirODecidirPublicacion", () => {
         .mockResolvedValueOnce([filaVersion("BORRADOR", manifiestoVacio())])
         .mockResolvedValueOnce([hallazgo])
         .mockResolvedValueOnce([{ evaluacionExpresV2Id: "e1", aceptado: true, retiradoEn: new Date("2026-12-02T00:00:00Z") }])
-        .mockResolvedValueOnce([]),
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([]) // I6-12: evaluaciones_expres_v2 (vacio)
+        .mockResolvedValueOnce([]), // I6-13: respuestas (vacio)
       datasetVersion: {
         update: vi.fn().mockResolvedValue(undefined),
         findUniqueOrThrow: vi.fn().mockResolvedValue({ umbralOrganizaciones: UMBRAL }),
@@ -509,7 +518,9 @@ describe("construirODecidirPublicacion", () => {
         .mockResolvedValueOnce([filaVersion("BORRADOR", manifiestoVacio())])
         .mockResolvedValueOnce(lote)
         .mockResolvedValueOnce([{ evaluacionExpresV2Id: "e1", aceptado: true, retiradoEn: null }])
-        .mockResolvedValueOnce([]),
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([]) // I6-12: evaluaciones_expres_v2 (vacio, via $queryRaw -- nunca via tx.evaluacionExpresV2)
+        .mockResolvedValueOnce([]), // I6-13: respuestas (vacio)
       datasetVersion: {
         update: vi.fn().mockResolvedValue(undefined),
         findUniqueOrThrow: vi.fn().mockResolvedValue({ umbralOrganizaciones: UMBRAL }),
@@ -537,6 +548,46 @@ describe("construirODecidirPublicacion", () => {
       { ahora: () => new Date("2026-12-04T12:00:00.000Z") },
     );
     expect(resultado.ok).toBe(true);
+  });
+
+  it("I6-12/I6-13 -- el manifiesto final persistido trae tiemposAbandono y tasaNoSe (serializado, nunca un Map crudo)", async () => {
+    const hallazgo = filaHallazgo({ id: "h-1", evaluacionExpresV2Id: "e1", createdAt: new Date("2026-11-01T00:00:00Z") });
+    const tx = {
+      $queryRaw: vi
+        .fn()
+        .mockResolvedValueOnce([filaVersion("BORRADOR", manifiestoVacio())]) // reclamo
+        .mockResolvedValueOnce([hallazgo]) // lote 1
+        .mockResolvedValueOnce([{ evaluacionExpresV2Id: "e1", aceptado: true, retiradoEn: null }]) // consentimiento lote 1
+        .mockResolvedValueOnce([]) // lote 2: nada mas
+        // I6-12 -- una completada (con primerHallazgoEn) de la misma evaluacion e1.
+        .mockResolvedValueOnce([
+          { id: "e1", creadaEn: new Date("2026-11-01T00:00:00Z"), primerHallazgoEn: new Date("2026-11-01T00:01:00Z") },
+        ])
+        .mockResolvedValueOnce([{ evaluacionExpresV2Id: "e1", aceptado: true, retiradoEn: null }]) // consentimiento I6-12
+        // I6-13 -- una respuesta "no se" de Q1, misma evaluacion.
+        .mockResolvedValueOnce([{ evaluacionExpresV2Id: "e1", noSabe: true, preguntaCodigo: "Q1" }])
+        .mockResolvedValueOnce([{ evaluacionExpresV2Id: "e1", aceptado: true, retiradoEn: null }]), // consentimiento I6-13
+      datasetVersion: {
+        update: vi.fn().mockResolvedValue(undefined),
+        findUniqueOrThrow: vi.fn().mockResolvedValue({ umbralOrganizaciones: 1 }),
+      },
+      datasetContribution: { createMany: vi.fn().mockResolvedValue({ count: 1 }), findMany: vi.fn().mockResolvedValue(orgs(1)) },
+    };
+
+    await construirODecidirPublicacion(
+      { $transaction: vi.fn((cb: (t: unknown) => unknown) => cb(tx)) },
+      "version-1",
+      "job-i6-12-13",
+      { ahora: () => new Date("2026-11-01T03:00:00.000Z") },
+    );
+
+    const llamadas = tx.datasetVersion.update.mock.calls as Array<[{ data?: { manifiesto?: ManifiestoConstruccion } }]>;
+    const ultimoManifiesto = llamadas[llamadas.length - 1]![0].data?.manifiesto;
+    expect(ultimoManifiesto?.tiemposAbandono?.totalCompletadas).toBe(1);
+    // tasaNoSe debe quedar como Record plano (JSON-seguro), nunca un Map --
+    // si fuera un Map, JSON.stringify/manifiestoAJson lo habria vaciado a "{}".
+    expect(ultimoManifiesto?.tasaNoSe?.tasaPorPregunta).toEqual({ Q1: { publicable: true, valor: 1 } });
+    expect(ultimoManifiesto?.tasaNoSe?.totalRespuestasPorPregunta).toEqual({ Q1: 1 });
   });
 });
 
