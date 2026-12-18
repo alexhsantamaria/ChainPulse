@@ -93,7 +93,6 @@ describe("calcularAgregadoTiemposYAbandono", () => {
     expect(queryRaw).toHaveBeenCalledTimes(1);
   });
 });
-
 describe("calcularAgregadoTasaNoSe", () => {
   it("agrupa por preguntaCodigo y excluye respuestas sin consentimiento vigente", async () => {
     const tx = {
