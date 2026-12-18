@@ -23,8 +23,18 @@ export default async function CadenasPage() {
     include: { _count: { select: { nodos: true } } },
   });
 
+  /* S10-09 -- periodoInicio/periodoFin son date-only (z.coerce.date()
+   * sobre un <input type="date">, ver src/app/api/cadenas/route.ts),
+   * persistidas a medianoche UTC exacta -- mismo defecto y misma
+   * correccion ya aplicada en el resto del dashboard de KPIs (ver
+   * comentario en src/app/dashboard/kpis/fill-rate/page.tsx): sin
+   * timeZone, toLocaleDateString usa la zona del host y en una zona de
+   * offset negativo (ej. America/Lima) la medianoche UTC cae un dia
+   * antes en hora local. timeZone: "UTC" fuerza leer el mismo dia que
+   * se guardo. No confundir con un instante real (ver FechaLocal.tsx en
+   * _compartido/, usado para abiertoEn/cerradoEn en ciclos/). */
   const formatearFecha = (fecha: Date) =>
-    fecha.toLocaleDateString("es-PE", { year: "numeric", month: "short" });
+    fecha.toLocaleDateString("es-PE", { year: "numeric", month: "short", timeZone: "UTC" });
 
   return (
     <main className="mx-auto flex min-h-screen max-w-2xl flex-col gap-6 px-4 py-12">

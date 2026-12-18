@@ -6,11 +6,12 @@ import { notFound } from "next/navigation";
 import { requireSesionPlataformaOrRedirect } from "@/infra/auth/sessionPlataforma";
 import { listarVersionesPorCodigo } from "@/infra/rf20/consultas";
 import CorregirVersionBoton from "./CorregirVersionBoton";
+import FechaLocal from "../../../_compartido/FechaLocal";
 
 const ESTADO_ESTILO: Record<string, string> = {
   BORRADOR: "text-amber-700",
   PUBLICADA: "text-emerald-700",
-  RETIRADA: "text-slate-400",
+  RETIRADA: "text-slate-600",
 };
 
 export default async function HistorialVersionesPage({
@@ -45,8 +46,24 @@ export default async function HistorialVersionesPage({
               </p>
               <p className="text-sm text-slate-500">
                 {v.totalPreguntas} pregunta{v.totalPreguntas === 1 ? "" : "s"}
-                {v.publicadaEn && ` · publicada ${new Date(v.publicadaEn).toLocaleString()}`}
-                {v.retiradaEn && ` · retirada ${new Date(v.retiradaEn).toLocaleString()}`}
+                {/* S10-09 -- publicadaEn/retiradaEn son instantes reales, no
+                    un periodo calendario: FechaLocal (Componente de
+                    Cliente) los traduce a la zona del navegador de
+                    quien mira, en vez de a la zona del servidor.
+                    conHora porque el literal original ya mostraba hora
+                    ademas de fecha (toLocaleString sin opciones). */}
+                {v.publicadaEn && (
+                  <>
+                    {" · publicada "}
+                    <FechaLocal valor={v.publicadaEn} conHora />
+                  </>
+                )}
+                {v.retiradaEn && (
+                  <>
+                    {" · retirada "}
+                    <FechaLocal valor={v.retiradaEn} conHora />
+                  </>
+                )}
               </p>
               {v.notasCambio && <p className="mt-1 text-sm text-slate-600">{v.notasCambio}</p>}
             </div>

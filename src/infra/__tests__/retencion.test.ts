@@ -4,6 +4,8 @@
 // LimiteTasa) y los valores que sobrescribe, no el SQL que Prisma genera.
 import { describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "@prisma/client";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import path from "node:path";
 
 function crearPrismaFalso(overrides?: {
   updateManyCount?: number;
@@ -108,5 +110,57 @@ describe("purgarHuellasOrigen", () => {
     expect(llamadas).toHaveLength(1);
     const llamada = llamadas[0]![0];
     expect(llamada.where.huellaOrigenPurgadaEn).toBeNull();
+  });
+});
+
+// S9-10 (hallazgo 2026-12-16, chainpulse/hallazgo-s9-10-retencion-v2-2026-12-16.md):
+// correo/nombreCompleto/empresaNombre/telefono (los unicos datos
+// identificables de EvaluacionExpres/EvaluacionExpresV2 mas alla de
+// huellaOrigen, que este archivo ya purga a las 48h) se escriben
+// UNICAMENTE en el flujo de desbloqueo (POST /api/public/evaluations/[id]/unlock).
+// Si eso es cierto, para una evaluacion que nunca se desbloquea no existe
+// ningun dato identificable mas alla de lo que la purga de arriba ya
+// cubre -- la regla de "90 dias" de requirements.md Seccion 12 quedaria
+// vacuamente satisfecha HOY, sin construir nada nuevo. Esta prueba (no
+// una conclusion leida una vez por grep) protege esa premisa: si en el
+// futuro aparece otro camino de escritura para esos 4 campos, falla aqui
+// antes de que alguien asuma por error que la conclusion del hallazgo
+// sigue siendo valida.
+describe("S9-10 -- escritura de campos identificables de EvaluacionExpres(V2) (verificacion estatica del codigo fuente)", () => {
+  function listarArchivosTs(dir: string): string[] {
+    const resultado: string[] = [];
+    for (const nombre of readdirSync(dir)) {
+      if (nombre === "__tests__" || nombre === "node_modules") continue;
+      const ruta = path.join(dir, nombre);
+      if (statSync(ruta).isDirectory()) {
+        resultado.push(...listarArchivosTs(ruta));
+      } else if (nombre.endsWith(".ts") || nombre.endsWith(".tsx")) {
+        resultado.push(ruta);
+      }
+    }
+    return resultado;
+  }
+
+  it("correo/nombreCompleto/empresaNombre/telefono se escriben UNICAMENTE en unlock/route.ts -- ningun otro archivo de src/ combina una llamada de escritura a evaluacionExpres(V2) con alguno de estos 4 campos", () => {
+    const raizSrc = path.join(__dirname, "..", "..");
+    const archivos = listarArchivosTs(raizSrc);
+    expect(archivos.length).toBeGreaterThan(50);
+
+    const patronLlamadaEscritura = /evaluacionExpresV?2?\.(create|update|updateMany|upsert)\(/;
+    const patronCampoIdentificable = /\b(correo|nombreCompleto|empresaNombre|telefono)\s*:/;
+    const rutaPermitida = path.join(raizSrc, "app", "api", "public", "evaluations", "[id]", "unlock", "route.ts");
+
+    const archivosSospechosos: string[] = [];
+    for (const archivo of archivos) {
+      const contenido = readFileSync(archivo, "utf-8");
+      if (patronLlamadaEscritura.test(contenido) && patronCampoIdentificable.test(contenido)) {
+        archivosSospechosos.push(archivo);
+      }
+    }
+
+    expect(
+      archivosSospechosos,
+      `Camino de escritura NUEVO para campos identificables de EvaluacionExpres(V2) fuera del flujo de desbloqueo: ${JSON.stringify(archivosSospechosos)}. Si es intencional, revisar el hallazgo S9-10 (chainpulse/hallazgo-s9-10-retencion-v2-2026-12-16.md) antes de seguir -- su conclusion depende de que NINGUN otro camino escriba estos campos.`,
+    ).toEqual([rutaPermitida]);
   });
 });

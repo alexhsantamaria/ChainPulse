@@ -109,6 +109,12 @@ interface ContextoLatenciaEjecutar {
   catalogoId?: CatalogoConsultaId;
 }
 
+// S11-13 (matriz v12, `POST /api/chains/:id/queries`) reutiliza este
+// handler COMPLETO (sesion, limite de tamano, rate limit y latencia
+// incluidos) desde api/cadenas/[id]/consultas/route.ts -- ese alias
+// reconstruye el Request con cadenaId tomado del PATH (en vez del BODY)
+// y llama a este mismo POST(), nunca duplica logica. Re-export simple,
+// sin cambiar NADA del comportamiento de esta ruta ni de sus pruebas.
 export async function POST(request: Request): Promise<NextResponse> {
   const inicioMs = performance.now();
   const contexto: ContextoLatenciaEjecutar = {};
