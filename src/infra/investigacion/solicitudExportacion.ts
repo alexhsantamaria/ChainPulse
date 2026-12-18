@@ -37,7 +37,7 @@ import {
   ACCION_SOLICITAR_EXPORTACION,
   type TxAccesoInvestigador,
 } from "./accesoInvestigador";
-import type { FormatoExportacion } from "@/domain/investigacion/solicitudExportacion";
+import { filtrosIguales, normalizarFiltros, type FiltrosExportacionInvestigador, type FormatoExportacion } from "@/domain/investigacion/solicitudExportacion";
 
 // Mismo tx (tipado `any`) que TxAccesoInvestigador -- ver su propio
 // comentario de cabecera (ADR-0003: engineType="client" tipa
@@ -74,10 +74,14 @@ export interface SolicitudExportacionParaInvestigador {
 interface FilaSolicitudExportacionInterna extends SolicitudExportacionParaInvestigador {
   readonly datasetVersionId: string;
   readonly proposito: string;
+  // I6-21 -- Prisma.JsonValue en runtime real; se trata como unknown
+  // hasta normalizarFiltros()/filtrosIguales(), nunca se confia en la
+  // forma cruda que vuelve de la columna JSONB.
+  readonly filtros: unknown;
 }
 
 const SELECCION_PUBLICA = { id: true, estado: true, formato: true, createdAt: true } as const;
-const SELECCION_INTERNA = { ...SELECCION_PUBLICA, datasetVersionId: true, proposito: true } as const;
+const SELECCION_INTERNA = { ...SELECCION_PUBLICA, datasetVersionId: true, proposito: true, filtros: true } as const;
 
 function aPublica(fila: FilaSolicitudExportacionInterna): SolicitudExportacionParaInvestigador {
   return { id: fila.id, estado: fila.estado, formato: fila.formato, createdAt: fila.createdAt };
@@ -85,12 +89,16 @@ function aPublica(fila: FilaSolicitudExportacionInterna): SolicitudExportacionPa
 
 function mismoContenido(
   fila: FilaSolicitudExportacionInterna,
-  esperado: { datasetVersionId: string; formato: string; proposito: string },
+  esperado: { datasetVersionId: string; formato: string; proposito: string; filtros: FiltrosExportacionInvestigador | undefined },
 ): boolean {
   return (
     fila.datasetVersionId === esperado.datasetVersionId &&
     fila.formato === esperado.formato &&
-    fila.proposito === esperado.proposito
+    fila.proposito === esperado.proposito &&
+    // I6-21 -- compara formas NORMALIZADAS (ver filtrosIguales()), nunca
+    // el JSON crudo: {} y undefined, o el mismo array en otro orden,
+    // deben tratarse como la misma solicitud.
+    filtrosIguales(fila.filtros as FiltrosExportacionInvestigador | null | undefined, esperado.filtros)
   );
 }
 
@@ -132,13 +140,22 @@ export async function solicitarExportacionInvestigador(
     formato: FormatoExportacion;
     proposito: string;
     claveIdempotencia: string;
+    // I6-21 -- opcional; ausente = sin filtro, mismo comportamiento que
+    // toda solicitud creada antes de este campo.
+    filtros?: FiltrosExportacionInvestigador;
   },
 ): Promise<ResultadoSolicitudExportacion> {
+  // Normalizado UNA sola vez aqui -- lo que se compara (mismoContenido),
+  // lo que se persiste (create.data.filtros) y lo que registra la
+  // bitacora (filtrosExportacion) son todos la MISMA forma canonica.
+  const filtrosNormalizados = normalizarFiltros(params.filtros);
+
   const autorizacion = await autorizarAccesoDatasetInvestigador(
     tx,
     params.usuarioPlataformaId,
     params.numeroSolicitado,
     ACCION_SOLICITAR_EXPORTACION,
+    filtrosNormalizados,
   );
 
   if (!autorizacion.autorizado) {
@@ -146,7 +163,12 @@ export async function solicitarExportacionInvestigador(
   }
 
   const datasetVersionId = autorizacion.datasetVersion.id;
-  const contenidoEsperado = { datasetVersionId, formato: params.formato, proposito: params.proposito };
+  const contenidoEsperado = {
+    datasetVersionId,
+    formato: params.formato,
+    proposito: params.proposito,
+    filtros: filtrosNormalizados,
+  };
 
   const existentePorClave: FilaSolicitudExportacionInterna | null = await tx.solicitudExportacionInvestigador.findUnique(
     {
@@ -188,6 +210,9 @@ export async function solicitarExportacionInvestigador(
         formato: params.formato,
         proposito: params.proposito,
         claveIdempotencia: params.claveIdempotencia,
+        // I6-21 -- Prisma acepta `undefined` como "no establecer la
+        // columna" (queda NULL por default); nunca se persiste `{}`.
+        filtros: filtrosNormalizados,
       },
       select: SELECCION_INTERNA,
     });

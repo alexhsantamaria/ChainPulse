@@ -58,6 +58,8 @@ function filaHallazgo(overrides: Partial<FilaHallazgoExpresLote> = {}): FilaHall
           subsector: null,
           rangoTamano: "PEQUENA",
           rolParticipante: "PROVEEDOR",
+          tecnologia: "sap_erp",
+          periodo: "2026-T4",
           preguntaCodigos: ["Q1", "Q2"],
         },
     createdAt: overrides.createdAt ?? new Date("2026-11-01T00:00:00.000Z"),
@@ -220,6 +222,8 @@ describe("construirContribucion", () => {
         dimension: "SALUD",
         pais: "PE",
         sector: "Manufactura",
+        tecnologia: "sap_erp",
+        periodo: "2026-T4",
       });
       expect(resultado.contribucion.orgAnonimaId).toBe(
         calcularOrgAnonimaIdEvaluacionAnonima("evaluacion-1"),
@@ -238,6 +242,30 @@ describe("construirContribucion", () => {
       "version-1",
     );
     expect(resultado).toEqual({ ok: false, motivo: "PAIS_AUSENTE_EN_SNAPSHOT" });
+  });
+
+  it("tecnologia/periodo son opcionales -- un snapshot sin esos campos construye la contribucion igual, ambos null", () => {
+    const resultado = construirContribucion(
+      filaHallazgo({
+        contextoSnapshot: {
+          pais: "PE",
+          sector: "Manufactura",
+          subsector: null,
+          rangoTamano: "PEQUENA",
+          rolParticipante: "PROVEEDOR",
+          preguntaCodigos: ["Q1"],
+          // tecnologia/periodo deliberadamente ausentes -- Q5-fuente no
+          // respondida, o un HallazgoExpres creado antes de esta
+          // ampliacion.
+        },
+      }),
+      "version-1",
+    );
+    expect(resultado.ok).toBe(true);
+    if (resultado.ok) {
+      expect(resultado.contribucion.tecnologia).toBeNull();
+      expect(resultado.contribucion.periodo).toBeNull();
+    }
   });
 
   it("la contribucion construida nunca incluye evaluacionExpresV2Id ni ningun otro identificador real", () => {

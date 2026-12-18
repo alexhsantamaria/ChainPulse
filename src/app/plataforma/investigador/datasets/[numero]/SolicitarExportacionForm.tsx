@@ -24,8 +24,52 @@ import {
 
 const FORMATOS = ["CSV", "JSON"] as const;
 
+// I6-21 -- las 7 dimensiones REALES de DatasetContribution que
+// DIMENSIONES_FILTRO_EXPORTACION acepta hoy (src/domain/investigacion/
+// solicitudExportacion.ts) -- tecnologia/periodo se agregaron en el
+// follow-up del 2026-12-16, cuando dejaron de ser un hueco del schema
+// (ver el historial de cabecera de ese archivo). Cada una se edita como
+// texto separado por comas (UX minimalista -- nunca un multi-select con
+// un catalogo cerrado, porque estos valores son texto libre en origen,
+// sin catalogo que ofrecer).
+const CAMPOS_FILTRO_TEXTO = [
+  { clave: "pais", etiqueta: "País" },
+  { clave: "sector", etiqueta: "Sector" },
+  { clave: "subsector", etiqueta: "Subsector" },
+  { clave: "rangoTamano", etiqueta: "Rango de tamaño" },
+  { clave: "rolParticipante", etiqueta: "Rol del participante" },
+  { clave: "tecnologia", etiqueta: "Tecnología" },
+  { clave: "periodo", etiqueta: "Periodo" },
+] as const;
+
 function generarClaveIdempotencia(): string {
   return crypto.randomUUID();
+}
+
+/** "Perú, Colombia" -> ["Perú", "Colombia"]; vacio/solo comas -> []. */
+function listaDesdeTexto(texto: string): string[] {
+  return texto
+    .split(",")
+    .map((v) => v.trim())
+    .filter((v) => v.length > 0);
+}
+
+/** Arma el objeto `filtros` tal como lo espera filtrosExportacionSchema --
+ * SOLO claves con contenido real; {} nunca se envia como filtros (se
+ * omite el campo entero), igual que normalizarFiltros() en el dominio. */
+function construirFiltrosDesdeFormulario(
+  valoresTexto: Record<string, string>,
+  desde: string,
+  hasta: string,
+): Record<string, unknown> | undefined {
+  const filtros: Record<string, unknown> = {};
+  for (const { clave } of CAMPOS_FILTRO_TEXTO) {
+    const lista = listaDesdeTexto(valoresTexto[clave] ?? "");
+    if (lista.length > 0) filtros[clave] = lista;
+  }
+  if (desde) filtros.desde = desde;
+  if (hasta) filtros.hasta = hasta;
+  return Object.keys(filtros).length > 0 ? filtros : undefined;
 }
 
 export default function SolicitarExportacionForm({ numeroDataset }: { numeroDataset: number }) {
@@ -34,6 +78,12 @@ export default function SolicitarExportacionForm({ numeroDataset }: { numeroData
   const [claveIdempotencia, setClaveIdempotencia] = useState(generarClaveIdempotencia);
   const [cargando, setCargando] = useState(false);
   const [resultado, setResultado] = useState<ResultadoSolicitudInterpretado | null>(null);
+  // I6-21 -- filtros opcionales, colapsados por defecto (ver <details>
+  // abajo): minimalismo de UX, el investigador que no filtra nada no ve
+  // ningun campo nuevo.
+  const [filtrosTexto, setFiltrosTexto] = useState<Record<string, string>>({});
+  const [desde, setDesde] = useState("");
+  const [hasta, setHasta] = useState("");
 
   async function handleSubmit(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
@@ -51,7 +101,7 @@ export default function SolicitarExportacionForm({ numeroDataset }: { numeroData
           "Content-Type": "application/json",
           "Idempotency-Key": claveIdempotencia,
         },
-        body: JSON.stringify({ formato, proposito }),
+        body: JSON.stringify({ formato, proposito, filtros: construirFiltrosDesdeFormulario(filtrosTexto, desde, hasta) }),
       });
       const cuerpo = await respuesta.json().catch(() => null);
       const interpretado = interpretarRespuestaSolicitudExportacion(respuesta.status, cuerpo);
@@ -101,6 +151,48 @@ export default function SolicitarExportacionForm({ numeroDataset }: { numeroData
               className="min-h-20 rounded border border-slate-300 px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
             />
           </label>
+
+          <details className="rounded border border-slate-200 p-3">
+            <summary className="cursor-pointer text-sm font-medium text-slate-700">
+              Filtros (opcional)
+            </summary>
+            <div className="mt-3 flex flex-col gap-3">
+              {CAMPOS_FILTRO_TEXTO.map(({ clave, etiqueta }) => (
+                <label key={clave} className="flex flex-col gap-1 text-sm" htmlFor={`solicitud-filtro-${clave}`}>
+                  {etiqueta} (separados por coma)
+                  <input
+                    id={`solicitud-filtro-${clave}`}
+                    type="text"
+                    value={filtrosTexto[clave] ?? ""}
+                    onChange={(e) => setFiltrosTexto((previo) => ({ ...previo, [clave]: e.target.value }))}
+                    className="rounded border border-slate-300 px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
+                  />
+                </label>
+              ))}
+              <div className="flex gap-3">
+                <label className="flex flex-1 flex-col gap-1 text-sm" htmlFor="solicitud-filtro-desde">
+                  Desde
+                  <input
+                    id="solicitud-filtro-desde"
+                    type="date"
+                    value={desde}
+                    onChange={(e) => setDesde(e.target.value)}
+                    className="rounded border border-slate-300 px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
+                  />
+                </label>
+                <label className="flex flex-1 flex-col gap-1 text-sm" htmlFor="solicitud-filtro-hasta">
+                  Hasta
+                  <input
+                    id="solicitud-filtro-hasta"
+                    type="date"
+                    value={hasta}
+                    onChange={(e) => setHasta(e.target.value)}
+                    className="rounded border border-slate-300 px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
+                  />
+                </label>
+              </div>
+            </div>
+          </details>
 
           <button
             type="submit"

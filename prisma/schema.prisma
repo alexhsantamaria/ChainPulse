@@ -2335,6 +2335,28 @@ model DatasetContribution {
   rangoTamano      String?
   rolParticipante  String?
   pais             String
+
+  // Filtros de investigador (I6-14/I6-21/I6-23, requerimiento ampliado
+  // 2026-12-15, MVP-DEFINITIVO.md Seccion 13 §7.1.1 "Filtros por pais,
+  // sector, tamano, rol, tecnologia y periodo"). Nullable igual que el
+  // resto de dimensiones de filtro: una contribucion sin Q5-fuente
+  // respondida no se descarta por eso, solo no entra en ese filtro.
+  //
+  // tecnologia: codigo cerrado de PreguntaVersion.codigo="Q5-fuente"
+  // (opcionSeleccionada -- sap_erp/excel/wms_tms_aps/correo_mensajeria/
+  // varios_sistemas/sin_fuente_definida, ver prisma/seedCuestionarioV2.ts),
+  // nunca el contextoLibre asociado (texto libre, no se usa en
+  // Investigacion -- mismo criterio que el resto de este modelo, "solo
+  // variables no identificables").
+  tecnologia String?
+
+  // periodo: bucket trimestral de EvaluacionExpresV2.periodoInicio
+  // (formato "AAAA-Tn", ej. "2026-T4"), calculado una sola vez al
+  // construir el contextoSnapshot (persistirHallazgos.ts) -- nunca la
+  // fecha exacta, seria demasiado granular/re-identificable para
+  // k-anonimato.
+  periodo String?
+
   preguntaCodigos  String[]
   ruleVersion      String
   estadoCategoria  String?
@@ -2557,6 +2579,19 @@ model SolicitudExportacionInvestigador {
   // deliberadamente NO guarda el proposito -- ver PR5, correccion del
   // contrato de exportacion).
   proposito String
+
+  // I6-21 (2026-12-15): filtros reales de la solicitud (pais/sector/
+  // subsector/rangoTamano/rolParticipante + rango de periodo), forma
+  // FiltrosExportacionInvestigador (src/domain/investigacion/
+  // solicitudExportacion.ts). Nullable -- ausente/null = "sin filtro",
+  // igual que toda solicitud creada antes de este campo. Persistido aqui
+  // (y NO en BitacoraAccesoInvestigador.filtrosUsados, que es auditoria
+  // append-only) porque el job que arma el archivo corre ASINCRONO
+  // (pg-boss) y necesita poder leer que filtrar mucho despues del POST
+  // original -- ver generacionExportacion.ts. No es una frontera de
+  // seguridad (el investigador ya esta autorizado para todo el dataset);
+  // solo acota la poblacion de entrada de ESTA exportacion puntual.
+  filtros Json?
 
   estado EstadoSolicitudExportacionInvestigador @default(PENDIENTE)
 

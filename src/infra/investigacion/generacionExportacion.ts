@@ -211,6 +211,10 @@ import {
   contentTypeExportacion,
   type ClienteAlmacenamientoExportacion,
 } from "./almacenamientoExportacion";
+import {
+  construirWhereFiltrosExportacion,
+  type FiltrosExportacionInvestigador,
+} from "../../domain/investigacion/solicitudExportacion";
 
 /** 24 horas desde finalizadoEn -- decision de producto fijada por Alex
  * para PR7 ("Retencion del archivo terminado: 24 horas"). */
@@ -521,10 +525,10 @@ export async function generarExportacionSolicitud(
   // `estado=PROCESANDO` -- nunca se asume que seguimos siendo el dueno
   // solo porque lo eramos al reclamar.
   try {
-    const solicitud: { id: string; formato: string; datasetVersionId: string; estado: string } | null =
+    const solicitud: { id: string; formato: string; datasetVersionId: string; estado: string; filtros: unknown } | null =
       await tx.solicitudExportacionInvestigador.findUnique({
         where: { id: solicitudId },
-        select: { id: true, formato: true, datasetVersionId: true, estado: true },
+        select: { id: true, formato: true, datasetVersionId: true, estado: true, filtros: true },
       });
 
     if (!solicitud || solicitud.estado !== "PROCESANDO") {
@@ -571,18 +575,65 @@ export async function generarExportacionSolicitud(
     }
     const formato = solicitud.formato as "CSV" | "JSON";
 
+    // I6-21: los filtros reales de la solicitud (pais/sector/subsector/
+    // rangoTamano/rolParticipante/periodo) acotan QUE filas entran a la
+    // agregacion -- nunca que columnas se leen (siguen siendo solo las
+    // no identificables de abajo) ni como se decide generalizar/suprimir
+    // una celda (exclusivo de construirCeldasExportables, sin cambios).
+    // Defensivo: un valor corrupto en la columna JSONB nunca aborta todo
+    // el job -- construirWhereFiltrosExportacion() solo usa las claves
+    // reconocidas via normalizarFiltros() y descarta en silencio
+    // cualquier forma inesperada, degradando a "sin filtro" (los
+    // filtros no son una frontera de seguridad, ver su comentario de
+    // cabecera en el dominio).
+    const whereFiltros = construirWhereFiltrosExportacion(solicitud.filtros as FiltrosExportacionInvestigador | null);
+
     // Generar todo el contenido en memoria -- SOLO columnas no
     // identificables de DatasetContribution (nunca id, datasetVersionId,
     // createdAt).
-    const filasCrudas: { dimension: string; sector: string | null; estadoCategoria: string | null; orgAnonimaId: string; ruleVersion: string }[] =
-      await tx.datasetContribution.findMany({
-        where: { datasetVersionId: datasetVersion.id },
-        select: { dimension: true, sector: true, estadoCategoria: true, orgAnonimaId: true, ruleVersion: true },
-      });
+    // Resolucion de reconciliacion (2026-12-15): combina I6-21 (whereFiltros
+    // de la solicitud puntual) con i6-filtros-investigador (seleccion
+    // ampliada de columnas no identificables, incluida tecnologia/periodo,
+    // que alimenta tanto el mapeo a ContribucionParaExportar de abajo como
+    // la cascada de generalizacion de k-anonimato en exportacionDataset.ts).
+    // Los 5 campos nuevos se leen SIEMPRE, los use o no el whereFiltros de
+    // esta solicitud en particular -- la cascada de anonimato los necesita
+    // igual para poder generalizar/suprimir correctamente.
+    const filasCrudas: {
+      dimension: string;
+      sector: string | null;
+      pais: string;
+      rangoTamano: string | null;
+      rolParticipante: string | null;
+      tecnologia: string | null;
+      periodo: string | null;
+      estadoCategoria: string | null;
+      orgAnonimaId: string;
+      ruleVersion: string;
+    }[] = await tx.datasetContribution.findMany({
+      where: { datasetVersionId: datasetVersion.id, ...whereFiltros },
+      select: {
+        dimension: true,
+        sector: true,
+        pais: true,
+        rangoTamano: true,
+        rolParticipante: true,
+        tecnologia: true,
+        periodo: true,
+        estadoCategoria: true,
+        orgAnonimaId: true,
+        ruleVersion: true,
+      },
+    });
 
     const contribuciones: ContribucionParaExportar[] = filasCrudas.map((f) => ({
       dimension: f.dimension,
       sector: f.sector,
+      pais: f.pais,
+      rangoTamano: f.rangoTamano,
+      rolParticipante: f.rolParticipante,
+      tecnologia: f.tecnologia,
+      periodo: f.periodo,
       estadoCategoria: f.estadoCategoria,
       ruleVersion: f.ruleVersion,
       orgAnonimaId: f.orgAnonimaId,
