@@ -163,4 +163,3 @@ describe("serializarTasaNoSe", () => {
     expect(JSON.parse(JSON.stringify(serializado))).toEqual(serializado);
   });
 });
-
