@@ -1,0 +1,20 @@
+-- Incremento 6, I6-24/I6-25 (2026-12-16) -- correccion de arquitectura
+-- encontrada durante la capa 3 (infra): el job de construccion de
+-- Investigacion (construccionDataset.ts) nunca tiene acceso a los valores
+-- identificables de una evaluacion (nunca hace JOIN contra
+-- evaluaciones_expres_v2 -- ver el comentario de HallazgoExpres mas abajo
+-- y la cabecera de ese archivo), asi que NO puede redactar el texto libre
+-- de la pregunta de citas cualitativas en esa etapa, como asumia el diseno
+-- original (chainpulse/diseno-i6-24-i6-25-citas-cualitativas-2026-12-16.md,
+-- en el Proyecto). La redaccion se mueve al UNICO momento del sistema en
+-- que coexisten el texto libre y los valores identificables: la ruta
+-- POST /api/public/evaluations/[id]/complete (RF21/RF22). Esta migracion
+-- agrega la columna donde esa ruta guarda el texto YA REDACTADO, para que
+-- el job de construccion (que ya corre, sin cambios en su esquema de
+-- lectura mas que este SELECT nuevo) lo recoja sin volver a tocar PII.
+--
+-- Columna nullable, additiva, sin default obligatorio: cada fila de
+-- HallazgoExpres ya existente queda en NULL (equivalente a "esta
+-- evaluacion nunca respondio la pregunta de citas" -- el estado correcto
+-- para datos historicos, de antes de que la pregunta existiera).
+ALTER TABLE "hallazgos_expres" ADD COLUMN "citaCualitativaRedactada" TEXT;

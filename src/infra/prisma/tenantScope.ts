@@ -92,6 +92,16 @@ export const TENANT_SCOPED_MODELS = new Set([
   // Dominio comun de los KPI de tiempos de incidente. Tiene empresaId
   // propio y politica RLS creada en su misma migracion.
   "IncidenteOperativo",
+  // S8-03 (2026-12-16) -- AccionPrioritariaAgregada tiene empresaId
+  // propio y politica RLS creada en su misma migracion
+  // (20261216020000_incremento6_s8_03_accion_prioritaria_agregada),
+  // mismo criterio documentado arriba para toda tabla nueva con tenant.
+  "AccionPrioritariaAgregada",
+  // S8-05 (2026-12-16) -- RegistroAuditoria tiene empresaId propio y
+  // politica RLS creada en su misma migracion
+  // (20261216030000_incremento6_s8_05_registro_auditoria), mismo
+  // criterio documentado arriba.
+  "RegistroAuditoria",
 ]);
 
 export function uncapitalize(model: string): string {
